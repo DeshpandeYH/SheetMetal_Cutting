@@ -1,0 +1,35 @@
+# Environment configuration
+.env
+
+# IDE files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+logs/
+
+# Temporary files
+tmp/
+temp/
+
+# Vendor dependencies (if using Composer)
+vendor/
+
+# Export files
+exports/
+*.pdf
+*.png
+*.csv
+*.dxf
+
+# Backup files
+*.bak
+*.backup

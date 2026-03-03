@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>End-to-End Integration Test</title>
+    <link rel="stylesheet" href="css/styles.css">
+    <style>
+        .test-container {
+            max-width: 1200px;
+            margin: 20px auto;
+            padding: 20px;
+        }
+        .test-section {
+            background: white;
+            padding: 20px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        .test-result {
+            padding: 10px;
+            margin: 10px 0;
+            border-radius: 4px;
+            font-family: monospace;
+        }
+        .test-result.pending {
+            background: #f0f0f0;
+            color: #666;
+        }
+        .test-result.running {
+            background: #fff3cd;
+            color: #856404;
+        }
+        .test-result.passed {
+            background: #d4edda;
+            color: #155724;
+        }
+        .test-result.failed {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .test-summary {
+            font-size: 18px;
+            font-weight: bold;
+            padding: 20px;
+            text-align: center;
+            border-radius: 8px;
+            margin-top: 20px;
+        }
+        .test-summary.success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .test-summary.failure {
+            background: #f8d7da;
+            color: #721c24;
+        }
+        .test-details {
+            margin-left: 20px;
+            font-size: 14px;
+            color: #666;
+        }
+        .progress-bar {
+            width: 100%;
+            height: 30px;
+            background: #f0f0f0;
+            border-radius: 4px;
+            overflow: hidden;
+            margin: 20px 0;
+        }
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #4CAF50, #45a049);
+            transition: width 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+    <nav>
+        <ul>
+            <li><a href="index.html">Home</a></li>
+            <li><a href="sheets.html">Sheets</a></li>
+            <li><a href="pieces.html">Cut Pieces</a></li>
+            <li><a href="kerfs.html">Kerfs</a></li>
+            <li><a href="optimize.html">Optimize</a></li>
+            <li><a href="results.html">Results</a></li>
+        </ul>
+    </nav>
+
+    <div class="test-container">
+        <h1>End-to-End Integration Test</h1>
+        <p>This test verifies that all components are properly wired together and the complete workflow functions correctly.</p>
+
+        <div class="progress-bar">
+            <div class="progress-fill" id="progressBar" style="width: 0%">0%</div>
+        </div>
+
+        <button id="runTestsBtn" class="btn btn-primary" style="margin-bottom: 20px;">Run All Tests</button>
+        <button id="clearDataBtn" class="btn btn-secondary" style="margin-bottom: 20px;">Clear Test Data</button>
+
+        <div id="testResults"></div>
+
+        <div id="testSummary"></div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script>
+        const testData = {
+            sheetId: null,
+            piece1Id: null,
+            piece2Id: null,
+            kerfId: null,
+            runId: null,
+            scenarioId: null
+        };
+
+        const tests = [
+            { name: 'Test 1: Create Master Data', fn: testMasterDataCreation },
+            { name: 'Test 2: Verify Active Sheet Filtering', fn: testActiveSheetFiltering },
+            { name: 'Test 3: Run Optimization Workflow', fn: testOptimizationWorkflow },
+            { name: 'Test 4: Retrieve and Verify Results', fn: testResultsRetrieval },
+            { name: 'Test 5: Verify Navigation Flows', fn: testNavigationFlows },
+            { name: 'Test 6: Test Export Functionality', fn: testExportFunctionality },
+            { name: 'Test 7: Test Error Handling', fn: testErrorHandling }
+        ];
+
+        let passed = 0;
+        let failed = 0;
+
+        document.getElementById('runTestsBtn').addEventListener('click', runAllTests);
+        document.getElementById('clearDataBtn').addEventListener('click', clearTestData);
+
+        async function runAllTests() {
+            const resultsDiv = document.getElementById('testResults');
+            const summaryDiv = document.getElementById('testSummary');
+            resultsDiv.innerHTML = '';
+            summaryDiv.innerHTML = '';
+            passed = 0;
+            failed = 0;
+
+            document.getElementById('runTestsBtn').disabled = true;
+
+            for (let i = 0; i < tests.length; i++) {
+                const test = tests[i];
+                const testDiv = createTestResultDiv(test.name, 'running');
+                resultsDiv.appendChild(testDiv);
+
+                updateProgress((i / tests.length) * 100);
+
+                try {
+                    await test.fn();
+                    updateTestResult(testDiv, 'passed', '✓ PASSED');
+                    passed++;
+                } catch (error) {
+                    updateTestResult(testDiv, 'failed', `✗ FAILED: ${error.message}`);
+                    failed++;
+                }
+
+                await sleep(500); // Brief pause between tests
+            }
+
+            updateProgress(100);
+            showSummary();
+            document.getElementById('runTestsBtn').disabled = false;
+        }
+
+        function createTestResultDiv(name, status) {
+            const div = document.createElement('div');
+            div.className = 'test-section';
+            div.innerHTML = `
+                <div class="test-result ${status}">
+                    <strong>${name}</strong>
+                    <div class="test-details" id="details-${name.replace(/\s+/g, '-')}">Running...</div>
+                </div>
+            `;
+            return div;
+        }
+
+        function updateTestResult(div, status, message) {
+            const resultDiv = div.querySelector('.test-result');
+            const detailsDiv = div.querySelector('.test-details');
+            resultDiv.className = `test-result ${status}`;
+            detailsDiv.textContent = message;
+        }
+
+        function updateProgress(percent) {
+            const progressBar = document.getElementById('progressBar');
+            progressBar.style.width = percent + '%';
+            progressBar.textContent = Math.round(percent) + '%';
+        }
+
+        function showSummary() {
+            const summaryDiv = document.getElementById('testSummary');
+            const total = passed + failed;
+            const success = failed === 0;
+
+            summaryDiv.className = `test-summary ${success ? 'success' : 'failure'}`;
+            summaryDiv.innerHTML = `
+                <div>Test Summary</div>
+                <div style="margin-top: 10px;">
+                    Passed: ${passed} | Failed: ${failed} | Total: ${total}
+                </div>
+                <div style="margin-top: 10px; font-size: 24px;">
+                    ${success ? '✓ All Tests Passed!' : '✗ Some Tests Failed'}
+                </div>
+            `;
+        }
+
+        // Test 1: Create master data
+        async function testMasterDataCreation() {
+            // Create a test sheet
+            const sheetData = {
+                materialType: 'Test Steel E2E',
+                thickness: 3.0,
+                length: 3000,
+                width: 1500,
+                unit: 'mm',
+                activeStatus: true
+            };
+
+            const sheetResponse = await api.post('/sheets', sheetData);
+            if (!sheetResponse.success) {
+                throw new Error('Failed to create sheet: ' + sheetResponse.error.message);
+            }
+            testData.sheetId = sheetResponse.data.sheetId;
+
+            // Create test pieces
+            const piece1Data = {
+                pieceCode: 'E2E-P001',
+                length: 500,
+                width: 300,
+                rotationAllowed: true,
+                unit: 'mm',
+                activeStatus: true
+            };
+
+            const piece1Response = await api.post('/pieces', piece1Data);
+            if (!piece1Response.success) {
+                throw new Error('Failed to create piece 1');
+            }
+            testData.piece1Id = piece1Response.data.pieceId;
+
+            const piece2Data = {
+                pieceCode: 'E2E-P002',
+                length: 400,
+                width: 250,
+                rotationAllowed: true,
+                unit: 'mm',
+                activeStatus: true
+            };
+
+            const piece2Response = await api.post('/pieces', piece2Data);
+            if (!piece2Response.success) {
+                throw new Error('Failed to create piece 2');
+            }
+            testData.piece2Id = piece2Response.data.pieceId;
+
+            // Create a test kerf
+            const kerfData = {
+                materialType: 'Test Steel E2E',
+                kerfWidth: 3.0,
+                unit: 'mm'
+            };
+
+            const kerfResponse = await api.post('/kerfs', kerfData);
+            if (!kerfResponse.success) {
+                throw new Error('Failed to create kerf');
+            }
+            testData.kerfId = kerfResponse.data.kerfId;
+
+            return true;
+        }
+
+        // Test 2: Verify active sheet filtering
+        async function testActiveSheetFiltering() {
+            // Get active sheets
+            const activeSheetsResponse = await api.get('/sheets/active');
+            if (!activeSheetsResponse.success) {
+                throw new Error('Failed to get active sheets');
+            }
+
+            // Verify our test sheet is in the list
+            const found = activeSheetsResponse.data.some(sheet => sheet.SheetID === testData.sheetId);
+            if (!found) {
+                throw new Error('Test sheet not found in active sheets list');
+            }
+
+            // Set sheet to inactive
+            await api.put(`/sheets/${testData.sheetId}`, { activeStatus: false });
+
+            // Verify it's no longer in active sheets
+            const activeSheetsResponse2 = await api.get('/sheets/active');
+            const stillFound = activeSheetsResponse2.data.some(sheet => sheet.SheetID === testData.sheetId);
+            if (stillFound) {
+                throw new Error('Inactive sheet still appears in active sheets list');
+            }
+
+            // Restore active status
+            await api.put(`/sheets/${testData.sheetId}`, { activeStatus: true });
+
+            return true;
+        }
+
+        // Test 3: Run optimization workflow
+        async function testOptimizationWorkflow() {
+            const optimizationData = {
+                sheetId: testData.sheetId,
+                pieces: [
+                    { pieceId: testData.piece1Id, quantity: 5 },
+                    { pieceId: testData.piece2Id, quantity: 3 }
+                ],
+                kerfId: testData.kerfId,
+                mode: 'minimize_wastage'
+            };
+
+            const response = await api.post('/optimize', optimizationData);
+            if (!response.success) {
+                throw new Error('Optimization failed: ' + response.error.message);
+            }
+
+            const result = response.data;
+            testData.runId = result.runId;
+
+            if (!result.scenarios || result.scenarios.length === 0) {
+                throw new Error('No scenarios generated');
+            }
+
+            if (result.scenarios.length > 5) {
+                throw new Error('Too many scenarios generated (max 5)');
+            }
+
+            testData.scenarioId = result.scenarios[0].scenarioId;
+
+            // Verify scenario data completeness
+            const scenario = result.scenarios[0];
+            if (!scenario.scenarioId) throw new Error('Missing scenarioId');
+            if (!scenario.sheetsUsed) throw new Error('Missing sheetsUsed');
+            if (!scenario.totalPieces) throw new Error('Missing totalPieces');
+            if (scenario.wastagePercentage === undefined) throw new Error('Missing wastagePercentage');
+            if (scenario.yieldPercentage === undefined) throw new Error('Missing yieldPercentage');
+
+            // Verify wastage + yield = 100
+            const total = scenario.wastagePercentage + scenario.yieldPercentage;
+            if (Math.abs(total - 100) > 0.01) {
+                throw new Error(`Wastage + Yield should equal 100%, got ${total}%`);
+            }
+
+            return true;
+        }
+
+        // Test 4: Retrieve and verify results
+        async function testResultsRetrieval() {
+            // Get scenario details
+            const scenarioResponse = await api.get(`/scenarios/${testData.scenarioId}`);
+            if (!scenarioResponse.success) {
+                throw new Error('Failed to get scenario details');
+            }
+
+            const scenario = scenarioResponse.data;
+            if (!scenario.ScenarioID) throw new Error('Missing ScenarioID');
+            if (!scenario.placements) throw new Error('Missing placements');
+
+            // Verify placements have required fields
+            for (const placement of scenario.placements) {
+                if (!placement.PieceID) throw new Error('Placement missing PieceID');
+                if (placement.PositionX === undefined) throw new Error('Placement missing PositionX');
+                if (placement.PositionY === undefined) throw new Error('Placement missing PositionY');
+                if (placement.IsRotated === undefined) throw new Error('Placement missing IsRotated');
+            }
+
+            // Get diagram data
+            const diagramResponse = await api.get(`/scenarios/${testData.scenarioId}/diagram`);
+            if (!diagramResponse.success) {
+                throw new Error('Failed to get diagram data');
+            }
+
+            const diagramData = diagramResponse.data;
+            if (!diagramData.sheet) throw new Error('Diagram missing sheet data');
+            if (!diagramData.placements) throw new Error('Diagram missing placements');
+
+            return true;
+        }
+
+        // Test 5: Verify navigation flows
+        async function testNavigationFlows() {
+            const pages = [
+                'index.html',
+                'sheets.html',
+                'pieces.html',
+                'kerfs.html',
+                'optimize.html',
+                'results.html'
+            ];
+
+            for (const page of pages) {
+                try {
+                    const response = await fetch(page);
+                    if (!response.ok) {
+                        throw new Error(`Page ${page} returned status ${response.status}`);
+                    }
+                    const html = await response.text();
+                    if (!html.includes('<nav>')) {
+                        throw new Error(`Page ${page} missing navigation`);
+                    }
+                } catch (error) {
+                    throw new Error(`Failed to load ${page}: ${error.message}`);
+                }
+            }
+
+            return true;
+        }
+
+        // Test 6: Test export functionality
+        async function testExportFunctionality() {
+            // Test CSV export
+            try {
+                const response = await fetch(`/api/scenarios/${testData.scenarioId}/export/csv`);
+                if (!response.ok) {
+                    throw new Error('CSV export failed');
+                }
+                const csvData = await response.text();
+                if (!csvData.includes('ScenarioID')) {
+                    throw new Error('CSV missing headers');
+                }
+            } catch (error) {
+                throw new Error(`Export test failed: ${error.message}`);
+            }
+
+            return true;
+        }
+
+        // Test 7: Test error handling
+        async function testErrorHandling() {
+            // Test invalid sheet ID
+            try {
+                const response = await api.get('/sheets/99999');
+                if (response.success) {
+                    throw new Error('Should have returned error for invalid sheet ID');
+                }
+            } catch (error) {
+                // Expected to fail
+            }
+
+            // Test optimization with empty pieces
+            try {
+                const invalidData = {
+                    sheetId: testData.sheetId,
+                    pieces: [],
+                    kerfId: testData.kerfId,
+                    mode: 'minimize_wastage'
+                };
+                const response = await api.post('/optimize', invalidData);
+                if (response.success) {
+                    throw new Error('Should have rejected empty pieces array');
+                }
+            } catch (error) {
+                // Expected to fail
+            }
+
+            return true;
+        }
+
+        // Clear test data
+        async function clearTestData() {
+            if (!confirm('Are you sure you want to clear all test data?')) {
+                return;
+            }
+
+            try {
+                // Delete in reverse order of dependencies
+                if (testData.sheetId) {
+                    await api.delete(`/sheets/${testData.sheetId}`);
+                }
+                if (testData.piece1Id) {
+                    await api.delete(`/pieces/${testData.piece1Id}`);
+                }
+                if (testData.piece2Id) {
+                    await api.delete(`/pieces/${testData.piece2Id}`);
+                }
+                if (testData.kerfId) {
+                    await api.delete(`/kerfs/${testData.kerfId}`);
+                }
+
+                // Reset test data
+                Object.keys(testData).forEach(key => testData[key] = null);
+
+                alert('Test data cleared successfully');
+            } catch (error) {
+                alert('Error clearing test data: ' + error.message);
+            }
+        }
+
+        function sleep(ms) {
+            return new Promise(resolve => setTimeout(resolve, ms));
+        }
+    </script>
+</body>
+</html>

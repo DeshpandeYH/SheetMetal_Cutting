@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Optimization - Sheet Metal Cutting</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <nav>
+        <ul>
+            <li><a href="sheets.html">Sheets</a></li>
+            <li><a href="pieces.html">Cut Pieces</a></li>
+            <li><a href="kerfs.html">Kerfs</a></li>
+            <li><a href="optimize.html">Optimize</a></li>
+            <li><a href="results.html">Results</a></li>
+        </ul>
+    </nav>
+
+    <div class="container">
+        <h1>Cutting Optimization</h1>
+
+        <div id="message" class="message"></div>
+        <div id="loading" class="loading">
+            <div class="spinner"></div>
+            <p>Loading...</p>
+        </div>
+
+        <div class="optimization-form">
+            <h2>Configuration</h2>
+
+            <div class="form-group">
+                <label for="sheetSelect">Select Sheet *</label>
+                <select id="sheetSelect" required>
+                    <option value="">-- Select a sheet --</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="kerfSelect">Select Kerf *</label>
+                <select id="kerfSelect" required>
+                    <option value="">-- Select a kerf --</option>
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label>Optimization Mode *</label>
+                <div class="radio-group">
+                    <label class="radio-label">
+                        <input type="radio" name="optimizationMode" value="minimize_wastage" checked>
+                        Minimize Wastage
+                    </label>
+                    <label class="radio-label">
+                        <input type="radio" name="optimizationMode" value="maximize_yield">
+                        Maximize Yield
+                    </label>
+                    <label class="radio-label">
+                        <input type="radio" name="optimizationMode" value="minimize_sheets">
+                        Minimize Sheets Used
+                    </label>
+                    <label class="radio-label">
+                        <input type="radio" name="optimizationMode" value="minimize_cuts">
+                        Minimize Cutting Operations
+                    </label>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>Select Cut Pieces *</label>
+                <div id="piecesContainer" class="pieces-container">
+                    <!-- Pieces will be loaded here -->
+                </div>
+                <div id="emptyPieces" class="empty-state" style="display: none;">
+                    <p>No cut pieces available. Please add cut pieces first.</p>
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>Total Quantity</label>
+                <div id="totalQuantity" class="total-quantity">0</div>
+            </div>
+
+            <div class="form-actions">
+                <button id="executeBtn" class="btn btn-success" onclick="executeOptimization()" disabled>
+                    Execute Optimization
+                </button>
+                <button class="btn btn-secondary" onclick="resetForm()">Reset</button>
+            </div>
+        </div>
+
+        <div id="resultsSection" class="results-section" style="display: none;">
+            <h2>Optimization Results</h2>
+            <div id="resultsContainer">
+                <!-- Results will be displayed here -->
+            </div>
+        </div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/NestingDiagram.js"></script>
+    <script src="js/optimize.js"></script>
+</body>
+</html>

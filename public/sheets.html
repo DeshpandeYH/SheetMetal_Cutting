@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sheets Management - Sheet Metal Cutting</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <nav>
+        <ul>
+            <li><a href="sheets.html">Sheets</a></li>
+            <li><a href="pieces.html">Cut Pieces</a></li>
+            <li><a href="kerfs.html">Kerfs</a></li>
+            <li><a href="optimize.html">Optimize</a></li>
+            <li><a href="results.html">Results</a></li>
+        </ul>
+    </nav>
+
+    <div class="container">
+        <h1>Sheets Management</h1>
+
+        <div id="message" class="message"></div>
+        <div id="loading" class="loading">
+            <div class="spinner"></div>
+            <p>Loading...</p>
+        </div>
+
+        <button class="btn btn-primary" onclick="openCreateModal()">Add New Sheet</button>
+
+        <table id="sheetsTable">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Material Type</th>
+                    <th>Thickness</th>
+                    <th>Length</th>
+                    <th>Width</th>
+                    <th>Unit</th>
+                    <th>Status</th>
+                    <th>Actions</th>
+                </tr>
+            </thead>
+            <tbody id="sheetsTableBody">
+                <!-- Data will be loaded here -->
+            </tbody>
+        </table>
+
+        <div class="empty-state" id="emptyState" style="display: none;">
+            <p>No sheets found</p>
+            <button class="btn btn-primary" onclick="openCreateModal()">Add Your First Sheet</button>
+        </div>
+    </div>
+
+    <!-- Create/Edit Modal -->
+    <div id="sheetModal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <span class="modal-close" onclick="closeModal()">&times;</span>
+                <h2 id="modalTitle">Add New Sheet</h2>
+            </div>
+            <form id="sheetForm" onsubmit="saveSheet(event)">
+                <input type="hidden" id="sheetId">
+                
+                <div class="form-group">
+                    <label for="materialType">Material Type *</label>
+                    <input type="text" id="materialType" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="thickness">Thickness *</label>
+                    <input type="number" id="thickness" step="0.001" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="length">Length *</label>
+                    <input type="number" id="length" step="0.01" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="width">Width *</label>
+                    <input type="number" id="width" step="0.01" required>
+                </div>
+
+                <div class="form-group">
+                    <label for="unit">Unit</label>
+                    <select id="unit">
+                        <option value="mm">mm</option>
+                        <option value="cm">cm</option>
+                        <option value="in">in</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label for="activeStatus">Status</label>
+                    <select id="activeStatus">
+                        <option value="1">Active</option>
+                        <option value="0">Inactive</option>
+                    </select>
+                </div>
+
+                <div class="form-actions">
+                    <button type="submit" class="btn btn-success">Save</button>
+                    <button type="button" class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script src="js/api.js?v=3"></script>
+    <script src="js/sheets.js?v=3"></script>
+</body>
+</html>

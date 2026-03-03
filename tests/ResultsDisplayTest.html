@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Results Display Test</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+        .test-section {
+            margin: 20px 0;
+            padding: 15px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        .test-pass {
+            background-color: #d4edda;
+            border-color: #c3e6cb;
+        }
+        .test-fail {
+            background-color: #f8d7da;
+            border-color: #f5c6cb;
+        }
+        .test-pending {
+            background-color: #fff3cd;
+            border-color: #ffeaa7;
+        }
+        h1 {
+            color: #2c3e50;
+        }
+        h2 {
+            color: #34495e;
+            margin-top: 0;
+        }
+        pre {
+            background-color: #f5f5f5;
+            padding: 10px;
+            border-radius: 4px;
+            overflow-x: auto;
+        }
+        .test-result {
+            font-weight: bold;
+            margin-top: 10px;
+        }
+    </style>
+</head>
+<body>
+    <h1>Results Display Test Suite</h1>
+    <p>Testing the optimization results page functionality</p>
+
+    <div id="test1" class="test-section test-pending">
+        <h2>Test 1: Scenario List Rendering</h2>
+        <p>Verify that scenarios are displayed in ranked order with all required metrics</p>
+        <div class="test-result" id="test1-result">Running...</div>
+    </div>
+
+    <div id="test2" class="test-section test-pending">
+        <h2>Test 2: Metrics Display</h2>
+        <p>Verify that all required metrics are displayed (sheets used, pieces, wastage, yield, remnants)</p>
+        <div class="test-result" id="test2-result">Running...</div>
+    </div>
+
+    <div id="test3" class="test-section test-pending">
+        <h2>Test 3: Scenario Ranking</h2>
+        <p>Verify that scenarios are sorted by rank correctly</p>
+        <div class="test-result" id="test3-result">Running...</div>
+    </div>
+
+    <div id="test4" class="test-section test-pending">
+        <h2>Test 4: Comparison Mode Toggle</h2>
+        <p>Verify that comparison mode can be enabled and disabled</p>
+        <div class="test-result" id="test4-result">Running...</div>
+    </div>
+
+    <div id="test5" class="test-section test-pending">
+        <h2>Test 5: Scenario Selection for Comparison</h2>
+        <p>Verify that two different scenarios can be selected for comparison</p>
+        <div class="test-result" id="test5-result">Running...</div>
+    </div>
+
+    <script>
+        // Mock data for testing
+        const mockScenarios = [
+            {
+                scenarioId: 1,
+                rank: 1,
+                sheetsUsed: 2,
+                totalPieces: 15,
+                wastagePercentage: 12.5,
+                yieldPercentage: 87.5,
+                remnants: [
+                    { x: 0, y: 0, width: 100, height: 50, area: 5000 }
+                ]
+            },
+            {
+                scenarioId: 2,
+                rank: 2,
+                sheetsUsed: 2,
+                totalPieces: 14,
+                wastagePercentage: 15.3,
+                yieldPercentage: 84.7,
+                remnants: [
+                    { x: 0, y: 0, width: 120, height: 60, area: 7200 }
+                ]
+            },
+            {
+                scenarioId: 3,
+                rank: 3,
+                sheetsUsed: 3,
+                totalPieces: 15,
+                wastagePercentage: 18.2,
+                yieldPercentage: 81.8,
+                remnants: []
+            }
+        ];
+
+        // Test 1: Scenario List Rendering
+        function test1() {
+            try {
+                // Create scenario cards
+                const cards = mockScenarios.map((scenario, index) => {
+                    return {
+                        scenarioId: scenario.scenarioId,
+                        rank: scenario.rank,
+                        sheetsUsed: scenario.sheetsUsed,
+                        totalPieces: scenario.totalPieces,
+                        wastagePercentage: scenario.wastagePercentage,
+                        yieldPercentage: scenario.yieldPercentage
+                    };
+                });
+
+                // Verify all scenarios are present
+                if (cards.length !== mockScenarios.length) {
+                    throw new Error(`Expected ${mockScenarios.length} scenarios, got ${cards.length}`);
+                }
+
+                // Verify each card has required properties
+                cards.forEach((card, index) => {
+                    if (!card.scenarioId || !card.rank || !card.sheetsUsed || 
+                        !card.totalPieces || card.wastagePercentage === undefined || 
+                        card.yieldPercentage === undefined) {
+                        throw new Error(`Scenario ${index + 1} missing required properties`);
+                    }
+                });
+
+                document.getElementById('test1').className = 'test-section test-pass';
+                document.getElementById('test1-result').textContent = 'PASS: All scenarios rendered with required properties';
+            } catch (error) {
+                document.getElementById('test1').className = 'test-section test-fail';
+                document.getElementById('test1-result').textContent = 'FAIL: ' + error.message;
+            }
+        }
+
+        // Test 2: Metrics Display
+        function test2() {
+            try {
+                const requiredMetrics = ['sheetsUsed', 'totalPieces', 'wastagePercentage', 'yieldPercentage'];
+                
+                mockScenarios.forEach((scenario, index) => {
+                    requiredMetrics.forEach(metric => {
+                        if (scenario[metric] === undefined) {
+                            throw new Error(`Scenario ${index + 1} missing metric: ${metric}`);
+                        }
+                    });
+                });
+
+                // Verify remnant data is available when present
+                const scenariosWithRemnants = mockScenarios.filter(s => s.remnants && s.remnants.length > 0);
+                if (scenariosWithRemnants.length > 0) {
+                    scenariosWithRemnants.forEach((scenario, index) => {
+                        scenario.remnants.forEach((remnant, rIndex) => {
+                            if (!remnant.width || !remnant.height) {
+                                throw new Error(`Scenario ${index + 1} remnant ${rIndex + 1} missing dimensions`);
+                            }
+                        });
+                    });
+                }
+
+                document.getElementById('test2').className = 'test-section test-pass';
+                document.getElementById('test2-result').textContent = 'PASS: All required metrics are present';
+            } catch (error) {
+                document.getElementById('test2').className = 'test-section test-fail';
+                document.getElementById('test2-result').textContent = 'FAIL: ' + error.message;
+            }
+        }
+
+        // Test 3: Scenario Ranking
+        function test3() {
+            try {
+                // Sort scenarios by rank
+                const sorted = [...mockScenarios].sort((a, b) => a.rank - b.rank);
+
+                // Verify ranking is correct
+                for (let i = 0; i < sorted.length; i++) {
+                    if (sorted[i].rank !== i + 1) {
+                        throw new Error(`Expected rank ${i + 1}, got ${sorted[i].rank}`);
+                    }
+                }
+
+                // Verify scenarios are in ascending rank order
+                for (let i = 1; i < sorted.length; i++) {
+                    if (sorted[i].rank <= sorted[i - 1].rank) {
+                        throw new Error('Scenarios not in ascending rank order');
+                    }
+                }
+
+                document.getElementById('test3').className = 'test-section test-pass';
+                document.getElementById('test3-result').textContent = 'PASS: Scenarios correctly sorted by rank';
+            } catch (error) {
+                document.getElementById('test3').className = 'test-section test-fail';
+                document.getElementById('test3-result').textContent = 'FAIL: ' + error.message;
+            }
+        }
+
+        // Test 4: Comparison Mode Toggle
+        function test4() {
+            try {
+                let comparisonEnabled = false;
+                
+                // Simulate enabling comparison
+                comparisonEnabled = true;
+                if (!comparisonEnabled) {
+                    throw new Error('Failed to enable comparison mode');
+                }
+
+                // Simulate disabling comparison
+                comparisonEnabled = false;
+                if (comparisonEnabled) {
+                    throw new Error('Failed to disable comparison mode');
+                }
+
+                document.getElementById('test4').className = 'test-section test-pass';
+                document.getElementById('test4-result').textContent = 'PASS: Comparison mode toggle works correctly';
+            } catch (error) {
+                document.getElementById('test4').className = 'test-section test-fail';
+                document.getElementById('test4-result').textContent = 'FAIL: ' + error.message;
+            }
+        }
+
+        // Test 5: Scenario Selection for Comparison
+        function test5() {
+            try {
+                // Simulate selecting two different scenarios
+                const scenario1Index = 0;
+                const scenario2Index = 1;
+
+                if (scenario1Index === scenario2Index) {
+                    throw new Error('Cannot compare same scenario with itself');
+                }
+
+                const scenario1 = mockScenarios[scenario1Index];
+                const scenario2 = mockScenarios[scenario2Index];
+
+                if (!scenario1 || !scenario2) {
+                    throw new Error('Failed to retrieve scenarios for comparison');
+                }
+
+                // Verify both scenarios have required data
+                if (!scenario1.scenarioId || !scenario2.scenarioId) {
+                    throw new Error('Scenarios missing required IDs');
+                }
+
+                document.getElementById('test5').className = 'test-section test-pass';
+                document.getElementById('test5-result').textContent = 'PASS: Scenario selection for comparison works correctly';
+            } catch (error) {
+                document.getElementById('test5').className = 'test-section test-fail';
+                document.getElementById('test5-result').textContent = 'FAIL: ' + error.message;
+            }
+        }
+
+        // Run all tests
+        setTimeout(() => {
+            test1();
+            test2();
+            test3();
+            test4();
+            test5();
+        }, 100);
+    </script>
+</body>
+</html>

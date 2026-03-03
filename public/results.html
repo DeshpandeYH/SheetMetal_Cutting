@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Optimization Results - Sheet Metal Cutting</title>
+    <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+    <nav>
+        <ul>
+            <li><a href="sheets.html">Sheets</a></li>
+            <li><a href="pieces.html">Cut Pieces</a></li>
+            <li><a href="kerfs.html">Kerfs</a></li>
+            <li><a href="optimize.html">Optimize</a></li>
+            <li><a href="results.html">Results</a></li>
+        </ul>
+    </nav>
+
+    <div class="container">
+        <h1>Optimization Results</h1>
+
+        <div id="message" class="message"></div>
+        <div id="loading" class="loading">
+            <div class="spinner"></div>
+            <p>Loading results...</p>
+        </div>
+
+        <div id="noResults" class="empty-state" style="display: none;">
+            <p>No optimization results available.</p>
+            <p>Please run an optimization first.</p>
+            <a href="optimize.html" class="btn btn-primary">Go to Optimization</a>
+        </div>
+
+        <div id="resultsContainer" style="display: none;">
+            <!-- Comparison Controls -->
+            <div class="comparison-controls">
+                <h2>Scenario Comparison</h2>
+                <div class="comparison-selector">
+                    <label>
+                        <input type="checkbox" id="enableComparison" onchange="toggleComparisonMode()">
+                        Enable Side-by-Side Comparison
+                    </label>
+                </div>
+                <div id="comparisonOptions" class="comparison-options" style="display: none;">
+                    <div class="form-group">
+                        <label for="compareScenario1">First Scenario:</label>
+                        <select id="compareScenario1" onchange="updateComparison()">
+                            <option value="">-- Select --</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="compareScenario2">Second Scenario:</label>
+                        <select id="compareScenario2" onchange="updateComparison()">
+                            <option value="">-- Select --</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Comparison View -->
+            <div id="comparisonView" class="comparison-view" style="display: none;">
+                <div class="comparison-grid">
+                    <div class="comparison-column">
+                        <div id="compareCard1" class="scenario-card-large"></div>
+                        <div class="diagram-container">
+                            <canvas id="compareDiagram1"></canvas>
+                        </div>
+                    </div>
+                    <div class="comparison-column">
+                        <div id="compareCard2" class="scenario-card-large"></div>
+                        <div class="diagram-container">
+                            <canvas id="compareDiagram2"></canvas>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Scenarios List -->
+            <div id="scenariosList" class="scenarios-section">
+                <h2>All Scenarios (Ranked)</h2>
+                <div id="scenariosGrid" class="scenarios-list">
+                    <!-- Scenario cards will be rendered here -->
+                </div>
+            </div>
+        </div>
+
+        <!-- Diagram Modal -->
+        <div id="diagramModal" class="modal">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 id="diagramTitle">Scenario Diagram</h2>
+                    <button class="modal-close" onclick="closeDiagramModal()">&times;</button>
+                </div>
+                <div class="modal-body">
+                    <div id="scenarioDetails" class="scenario-details"></div>
+                    <div class="diagram-controls">
+                        <button class="btn btn-secondary" onclick="resetDiagramView()">Reset View</button>
+                        <span class="diagram-hint">Use mouse wheel to zoom, click and drag to pan</span>
+                    </div>
+                    <div class="canvas-container" style="height: 600px; border: 1px solid #ddd; margin-top: 10px;">
+                        <canvas id="scenarioDiagramCanvas"></canvas>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="js/api.js"></script>
+    <script src="js/NestingDiagram.js"></script>
+    <script src="js/export.js"></script>
+    <script src="js/results.js"></script>
+</body>
+</html>

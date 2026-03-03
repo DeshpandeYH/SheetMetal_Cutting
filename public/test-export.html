@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Export Functionality Test - Sheet Metal Cutting</title>
+    <link rel="stylesheet" href="css/styles.css">
+    <style>
+        .test-container {
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 30px;
+            background: white;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        
+        .test-section {
+            margin: 30px 0;
+            padding: 20px;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+        }
+        
+        .test-section h3 {
+            margin-bottom: 15px;
+            color: #2c3e50;
+        }
+        
+        .test-input {
+            margin: 15px 0;
+        }
+        
+        .test-input label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: 500;
+        }
+        
+        .test-input input {
+            width: 100%;
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+        
+        .format-buttons {
+            display: flex;
+            gap: 10px;
+            flex-wrap: wrap;
+            margin-top: 15px;
+        }
+        
+        .test-canvas {
+            border: 1px solid #ddd;
+            margin: 20px 0;
+            display: block;
+        }
+        
+        .info-box {
+            background-color: #e3f2fd;
+            border-left: 4px solid #2196f3;
+            padding: 15px;
+            margin: 20px 0;
+        }
+        
+        .info-box h4 {
+            margin-bottom: 10px;
+            color: #1976d2;
+        }
+        
+        .info-box ul {
+            margin-left: 20px;
+        }
+        
+        .info-box li {
+            margin: 5px 0;
+        }
+    </style>
+</head>
+<body>
+    <nav>
+        <ul>
+            <li><a href="sheets.html">Sheets</a></li>
+            <li><a href="pieces.html">Cut Pieces</a></li>
+            <li><a href="kerfs.html">Kerfs</a></li>
+            <li><a href="optimize.html">Optimize</a></li>
+            <li><a href="results.html">Results</a></li>
+        </ul>
+    </nav>
+
+    <div class="test-container">
+        <h1>Export Functionality Test</h1>
+        
+        <div class="info-box">
+            <h4>About Export Functionality</h4>
+            <p>This page demonstrates the export functionality for optimization scenarios. The system supports four export formats:</p>
+            <ul>
+                <li><strong>PDF</strong>: Complete report with diagram and statistics (requires TCPDF library)</li>
+                <li><strong>PNG</strong>: Image export of the nesting diagram (uses Canvas or GD library)</li>
+                <li><strong>CSV</strong>: Spreadsheet data with metrics and placement coordinates</li>
+                <li><strong>DXF</strong>: CAD/CAM format for cutting machine integration</li>
+            </ul>
+        </div>
+
+        <!-- Server-Side Export Test -->
+        <div class="test-section">
+            <h3>Server-Side Export Test</h3>
+            <p>Test exporting a scenario using the API endpoints.</p>
+            
+            <div class="test-input">
+                <label for="scenarioId">Scenario ID:</label>
+                <input type="number" id="scenarioId" value="1" min="1" placeholder="Enter scenario ID">
+            </div>
+            
+            <div class="format-buttons">
+                <button class="btn btn-export" onclick="testExport('pdf')">
+                    <span class="icon">📄</span> Export PDF
+                </button>
+                <button class="btn btn-export" onclick="testExport('png')">
+                    <span class="icon">🖼️</span> Export PNG
+                </button>
+                <button class="btn btn-export" onclick="testExport('csv')">
+                    <span class="icon">📊</span> Export CSV
+                </button>
+                <button class="btn btn-export" onclick="testExport('dxf')">
+                    <span class="icon">📐</span> Export DXF
+                </button>
+            </div>
+        </div>
+
+        <!-- Client-Side Canvas Export Test -->
+        <div class="test-section">
+            <h3>Client-Side Canvas Export Test</h3>
+            <p>Test exporting a canvas element directly to PNG (no server required).</p>
+            
+            <canvas id="testCanvas" class="test-canvas" width="600" height="400"></canvas>
+            
+            <button class="btn btn-export" onclick="testCanvasExport()">
+                <span class="icon">🖼️</span> Export Canvas to PNG
+            </button>
+        </div>
+
+        <!-- API Endpoint Information -->
+        <div class="test-section">
+            <h3>API Endpoints</h3>
+            <p>The following endpoints are available for export:</p>
+            <ul>
+                <li><code>GET /api/scenarios/{id}/export/pdf</code> - Export to PDF</li>
+                <li><code>GET /api/scenarios/{id}/export/png</code> - Export to PNG</li>
+                <li><code>GET /api/scenarios/{id}/export/csv</code> - Export to CSV</li>
+                <li><code>GET /api/scenarios/{id}/export/dxf</code> - Export to DXF</li>
+            </ul>
+        </div>
+
+        <!-- Export Module Usage -->
+        <div class="test-section">
+            <h3>JavaScript Usage</h3>
+            <pre style="background: #f5f5f5; padding: 15px; border-radius: 4px; overflow-x: auto;"><code>// Export via API
+ExportModule.exportScenario(scenarioId, 'pdf');
+ExportModule.exportScenario(scenarioId, 'csv');
+
+// Export canvas directly
+ExportModule.exportCanvasToPNG(canvasElement, scenarioId);
+
+// Add export buttons to container
+ExportModule.addExportButtons(container, scenarioId, canvas);</code></pre>
+        </div>
+    </div>
+
+    <script src="js/export.js"></script>
+    <script>
+        // Initialize test canvas with sample content
+        function initTestCanvas() {
+            const canvas = document.getElementById('testCanvas');
+            const ctx = canvas.getContext('2d');
+            
+            // Clear canvas
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            // Draw sample sheet
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(50, 50, 500, 300);
+            
+            // Draw sample pieces
+            const pieces = [
+                { x: 60, y: 60, w: 150, h: 100, color: '#4CAF50', label: 'P1' },
+                { x: 220, y: 60, w: 120, h: 100, color: '#2196F3', label: 'P2' },
+                { x: 350, y: 60, w: 190, h: 100, color: '#FF9800', label: 'P3' },
+                { x: 60, y: 170, w: 240, h: 170, color: '#E91E63', label: 'P4' },
+                { x: 310, y: 170, w: 230, h: 170, color: '#9C27B0', label: 'P5' }
+            ];
+            
+            pieces.forEach(piece => {
+                // Fill piece
+                ctx.fillStyle = piece.color;
+                ctx.fillRect(piece.x, piece.y, piece.w, piece.h);
+                
+                // Draw border
+                ctx.strokeStyle = '#333333';
+                ctx.lineWidth = 1;
+                ctx.strokeRect(piece.x, piece.y, piece.w, piece.h);
+                
+                // Draw label
+                ctx.fillStyle = '#ffffff';
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(piece.label, piece.x + piece.w / 2, piece.y + piece.h / 2);
+            });
+            
+            // Draw title
+            ctx.fillStyle = '#000000';
+            ctx.font = 'bold 18px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('Sample Nesting Diagram', canvas.width / 2, 25);
+        }
+        
+        // Test server-side export
+        function testExport(format) {
+            const scenarioId = document.getElementById('scenarioId').value;
+            
+            if (!scenarioId || scenarioId < 1) {
+                ExportModule.showMessage('Invalid Input', 'Please enter a valid scenario ID', 'error');
+                return;
+            }
+            
+            ExportModule.exportScenario(parseInt(scenarioId), format);
+        }
+        
+        // Test client-side canvas export
+        function testCanvasExport() {
+            const canvas = document.getElementById('testCanvas');
+            ExportModule.exportCanvasToPNG(canvas, 'test');
+        }
+        
+        // Initialize canvas on page load
+        window.addEventListener('load', initTestCanvas);
+    </script>
+</body>
+</html>

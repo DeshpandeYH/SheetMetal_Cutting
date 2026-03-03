@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>API Test</title>
+    <style>
+        body { font-family: Arial, sans-serif; padding: 20px; }
+        .test-section { margin: 20px 0; padding: 15px; border: 1px solid #ddd; }
+        .success { color: green; }
+        .error { color: red; }
+        pre { background: #f5f5f5; padding: 10px; overflow-x: auto; }
+    </style>
+</head>
+<body>
+    <h1>API Connection Test</h1>
+    
+    <div class="test-section">
+        <h2>Test 1: GET /api/sheets</h2>
+        <button onclick="testGetSheets()">Test GET Sheets</button>
+        <div id="getResult"></div>
+    </div>
+    
+    <div class="test-section">
+        <h2>Test 2: POST /api/sheets (Create New Sheet)</h2>
+        <button onclick="testCreateSheet()">Test CREATE Sheet</button>
+        <div id="createResult"></div>
+    </div>
+    
+    <script>
+        const API_BASE = '/sheet-cutting/api';
+        
+        async function testGetSheets() {
+            const resultDiv = document.getElementById('getResult');
+            resultDiv.innerHTML = '<p>Testing...</p>';
+            
+            try {
+                const response = await fetch(`${API_BASE}/sheets`);
+                const data = await response.json();
+                
+                resultDiv.innerHTML = `
+                    <p class="success">✓ Success! Status: ${response.status}</p>
+                    <pre>${JSON.stringify(data, null, 2)}</pre>
+                `;
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <p class="error">✗ Error: ${error.message}</p>
+                `;
+            }
+        }
+        
+        async function testCreateSheet() {
+            const resultDiv = document.getElementById('createResult');
+            resultDiv.innerHTML = '<p>Testing...</p>';
+            
+            const testData = {
+                materialType: 'Test Steel',
+                thickness: 5,
+                length: 6000,
+                width: 1500,
+                unit: 'mm',
+                activeStatus: 1
+            };
+            
+            try {
+                const response = await fetch(`${API_BASE}/sheets`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify(testData)
+                });
+                
+                const data = await response.json();
+                
+                if (response.ok) {
+                    resultDiv.innerHTML = `
+                        <p class="success">✓ Success! Status: ${response.status}</p>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                } else {
+                    resultDiv.innerHTML = `
+                        <p class="error">✗ Failed! Status: ${response.status}</p>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                resultDiv.innerHTML = `
+                    <p class="error">✗ Error: ${error.message}</p>
+                `;
+            }
+        }
+    </script>
+</body>
+</html>
