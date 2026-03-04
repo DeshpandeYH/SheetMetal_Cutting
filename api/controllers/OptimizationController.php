@@ -5,6 +5,7 @@ require_once __DIR__ . '/../models/CutPiece.php';
 require_once __DIR__ . '/../models/Kerf.php';
 require_once __DIR__ . '/../services/NestingEngine.php';
 require_once __DIR__ . '/../services/ScenarioGenerator.php';
+require_once __DIR__ . '/../services/AutoFillOptimizer.php';
 require_once __DIR__ . '/../utils/Response.php';
 require_once __DIR__ . '/../utils/Database.php';
 
@@ -12,8 +13,9 @@ require_once __DIR__ . '/../utils/Database.php';
  * Optimization Controller
  * 
  * Handles optimization execution endpoint.
- * Accepts optimization parameters, validates inputs, executes optimization,
- * stores results in database, and returns scenario summaries.
+ * Supports two modes:
+ * 1. Manual mode: User specifies piece quantities
+ * 2. Auto-fill mode: System calculates optimal quantities
  */
 class OptimizationController {
     private $db;
@@ -62,15 +64,20 @@ class OptimizationController {
     /**
      * POST /api/optimize - Execute optimization
      * 
-     * Expected input:
+     * For Manual Mode:
      * {
      *   "sheetId": 1,
-     *   "pieces": [
-     *     {"pieceId": 1, "quantity": 10},
-     *     {"pieceId": 2, "quantity": 5}
-     *   ],
+     *   "pieces": [{"pieceId": 1, "quantity": 10}],
      *   "kerfId": 1,
      *   "mode": "minimize_wastage"
+     * }
+     * 
+     * For Auto-Fill Mode:
+     * {
+     *   "sheetId": 1,
+     *   "kerfId": 1,
+     *   "mode": "auto_fill",
+     *   "pieceIds": [1, 2, 3]  // Optional: specific pieces, or uses all active
      * }
      */
     private function optimize() {
@@ -82,102 +89,18 @@ class OptimizationController {
                 Response::validationError([], 'Invalid JSON input');
             }
             
-            // Validate input parameters
-            $validationErrors = $this->validateInput($input);
-            if (!empty($validationErrors)) {
-                Response::validationError($validationErrors, 'Validation failed');
-            }
-            
-            // Extract input parameters
-            $sheetId = $input['sheetId'];
-            $piecesInput = $input['pieces'];
-            $kerfId = $input['kerfId'];
             $mode = $input['mode'] ?? 'minimize_wastage';
             
-            // Fetch sheet data
-            $sheetData = $this->fetchSheetData($sheetId);
-            if (!$sheetData) {
-                Response::notFound('Sheet not found');
+            // Route to appropriate optimization method
+            if ($mode === 'auto_fill') {
+                $this->autoFillOptimize($input);
+            } else {
+                $this->manualOptimize($input);
             }
-            
-            // Fetch kerf data
-            $kerfData = $this->fetchKerfData($kerfId);
-            if (!$kerfData) {
-                Response::notFound('Kerf not found');
-            }
-            
-            // Fetch and prepare pieces data
-            $piecesData = $this->fetchPiecesData($piecesInput);
-            if (empty($piecesData)) {
-                Response::validationError(['pieces' => 'No valid pieces found'], 'Invalid pieces');
-            }
-            
-            // Calculate total quantity
-            $totalQuantity = array_sum(array_column($piecesInput, 'quantity'));
-            
-            // Check piece count limit
-            if ($totalQuantity > self::MAX_PIECES) {
-                Response::error(
-                    "Total piece count ({$totalQuantity}) exceeds the maximum limit of " . self::MAX_PIECES . " pieces. Please reduce quantities or split into multiple optimization runs.",
-                    'PIECE_LIMIT_EXCEEDED',
-                    [
-                        'totalQuantity' => $totalQuantity,
-                        'maxAllowed' => self::MAX_PIECES,
-                        'suggestions' => [
-                            'Reduce piece quantities',
-                            'Split into multiple optimization runs',
-                            'Remove some piece types from this run'
-                        ]
-                    ],
-                    400
-                );
-            }
-            
-            // Set timeout for optimization
-            set_time_limit(self::OPTIMIZATION_TIMEOUT);
-            $startTime = microtime(true);
-            
-            // Execute optimization using ScenarioGenerator
-            $generator = new ScenarioGenerator($sheetData, $piecesData, $kerfData['KerfWidth']);
-            $scenarios = $generator->generateScenarios();
-            
-            // Check if timeout was exceeded
-            $executionTime = microtime(true) - $startTime;
-            if ($executionTime >= self::OPTIMIZATION_TIMEOUT - 1) {
-                error_log("Optimization timeout warning: execution took {$executionTime} seconds");
-            }
-            
-            // Check if any scenarios were generated
-            if (empty($scenarios)) {
-                // Provide specific suggestions based on the situation
-                $suggestions = $this->generateOptimizationSuggestions($sheetData, $piecesData, $kerfData['KerfWidth']);
-                
-                Response::error(
-                    'Unable to fit the requested pieces on the selected sheet.',
-                    'OPTIMIZATION_FAILED',
-                    [
-                        'suggestions' => $suggestions
-                    ],
-                    400
-                );
-            }
-            
-            // Store results in database
-            $runId = $this->storeOptimizationResults($sheetId, $kerfId, $mode, $piecesInput, $scenarios);
-            
-            // Prepare response with scenario summaries
-            $scenarioSummaries = $this->prepareScenarioSummaries($scenarios, $runId);
-            
-            Response::created([
-                'runId' => $runId,
-                'totalQuantity' => $totalQuantity,
-                'scenarios' => $scenarioSummaries
-            ], 'Optimization completed successfully');
             
         } catch (Exception $e) {
             error_log('Optimization error: ' . $e->getMessage());
             
-            // Check for specific error types
             if (strpos($e->getMessage(), 'Validation failed') !== false) {
                 Response::validationError([], $e->getMessage());
             }
@@ -191,7 +114,274 @@ class OptimizationController {
     }
     
     /**
-     * Validate optimization input parameters
+     * Auto-fill optimization - calculates optimal quantities automatically
+     */
+    private function autoFillOptimize($input) {
+        // Validate required fields
+        $errors = [];
+        if (!isset($input['sheetId']) || !is_numeric($input['sheetId'])) {
+            $errors['sheetId'] = 'Valid sheet ID is required';
+        }
+        if (!isset($input['kerfId']) || !is_numeric($input['kerfId'])) {
+            $errors['kerfId'] = 'Valid kerf ID is required';
+        }
+        if (!empty($errors)) {
+            Response::validationError($errors, 'Validation failed');
+        }
+        
+        $sheetId = $input['sheetId'];
+        $kerfId = $input['kerfId'];
+        $pieceIds = $input['pieceIds'] ?? null; // Optional: specific pieces
+        
+        // Fetch sheet data
+        $sheetData = $this->fetchSheetData($sheetId);
+        if (!$sheetData) {
+            Response::notFound('Sheet not found');
+        }
+        
+        // Fetch kerf data
+        $kerfData = $this->fetchKerfData($kerfId);
+        if (!$kerfData) {
+            Response::notFound('Kerf not found');
+        }
+        
+        // Fetch all active pieces or specific pieces
+        $pieceTypes = $this->fetchAllActivePieces($pieceIds);
+        if (empty($pieceTypes)) {
+            Response::validationError(['pieces' => 'No active pieces found'], 'No pieces available');
+        }
+        
+        // Set timeout
+        set_time_limit(self::OPTIMIZATION_TIMEOUT);
+        
+        // Execute auto-fill optimization
+        $optimizer = new AutoFillOptimizer($sheetData, $pieceTypes, $kerfData['KerfWidth']);
+        $scenarios = $optimizer->generateAutoFillScenarios();
+        
+        if (empty($scenarios)) {
+            Response::error(
+                'Unable to fit any pieces on the selected sheet.',
+                'OPTIMIZATION_FAILED',
+                ['suggestions' => ['Select a larger sheet', 'Check piece dimensions']]
+            );
+        }
+        
+        // Store results with calculated quantities
+        $runId = $this->storeAutoFillResults($sheetId, $kerfId, 'auto_fill', $scenarios);
+        
+        // Prepare response
+        $scenarioSummaries = [];
+        foreach ($scenarios as $scenario) {
+            $scenarioSummaries[] = [
+                'scenarioId' => $scenario['scenarioId'] ?? null,
+                'rank' => $scenario['scenarioRank'],
+                'strategy' => $scenario['strategyName'],
+                'sheetsUsed' => $scenario['sheetsUsed'],
+                'totalPieces' => $scenario['totalPieces'],
+                'wastagePercentage' => round($scenario['wastagePercentage'], 2),
+                'yieldPercentage' => round($scenario['yieldPercentage'], 2),
+                'pieceBreakdown' => $scenario['pieceBreakdown'] ?? [],
+                'diagramData' => $scenario['diagramData']
+            ];
+        }
+        
+        Response::created([
+            'runId' => $runId,
+            'mode' => 'auto_fill',
+            'scenarios' => $scenarioSummaries
+        ], 'Auto-fill optimization completed successfully');
+    }
+    
+    /**
+     * Manual optimization with specified quantities
+     */
+    private function manualOptimize($input) {
+        // Validate input parameters
+        $validationErrors = $this->validateInput($input);
+        if (!empty($validationErrors)) {
+            Response::validationError($validationErrors, 'Validation failed');
+        }
+        
+        // Extract input parameters
+        $sheetId = $input['sheetId'];
+        $piecesInput = $input['pieces'];
+        $kerfId = $input['kerfId'];
+        $mode = $input['mode'] ?? 'minimize_wastage';
+        
+        // Fetch sheet data
+        $sheetData = $this->fetchSheetData($sheetId);
+        if (!$sheetData) {
+            Response::notFound('Sheet not found');
+        }
+        
+        // Fetch kerf data
+        $kerfData = $this->fetchKerfData($kerfId);
+        if (!$kerfData) {
+            Response::notFound('Kerf not found');
+        }
+        
+        // Fetch and prepare pieces data
+        $piecesData = $this->fetchPiecesData($piecesInput);
+        if (empty($piecesData)) {
+            Response::validationError(['pieces' => 'No valid pieces found'], 'Invalid pieces');
+        }
+        
+        // Calculate total quantity
+        $totalQuantity = array_sum(array_column($piecesInput, 'quantity'));
+        
+        // Check piece count limit
+        if ($totalQuantity > self::MAX_PIECES) {
+            Response::error(
+                "Total piece count ({$totalQuantity}) exceeds maximum limit of " . self::MAX_PIECES,
+                'PIECE_LIMIT_EXCEEDED',
+                ['totalQuantity' => $totalQuantity, 'maxAllowed' => self::MAX_PIECES],
+                400
+            );
+        }
+        
+        // Set timeout
+        set_time_limit(self::OPTIMIZATION_TIMEOUT);
+        
+        // Execute optimization
+        $generator = new ScenarioGenerator($sheetData, $piecesData, $kerfData['KerfWidth']);
+        $scenarios = $generator->generateScenarios();
+        
+        if (empty($scenarios)) {
+            $suggestions = $this->generateOptimizationSuggestions($sheetData, $piecesData, $kerfData['KerfWidth']);
+            Response::error(
+                'Unable to fit the requested pieces on the selected sheet.',
+                'OPTIMIZATION_FAILED',
+                ['suggestions' => $suggestions],
+                400
+            );
+        }
+        
+        // Store results
+        $runId = $this->storeOptimizationResults($sheetId, $kerfId, $mode, $piecesInput, $scenarios);
+        
+        // Prepare response
+        $scenarioSummaries = $this->prepareScenarioSummaries($scenarios, $runId);
+        
+        Response::created([
+            'runId' => $runId,
+            'totalQuantity' => $totalQuantity,
+            'scenarios' => $scenarioSummaries
+        ], 'Optimization completed successfully');
+    }
+    
+    /**
+     * Fetch all active pieces or specific piece IDs
+     */
+    private function fetchAllActivePieces($pieceIds = null) {
+        $pieces = [];
+        
+        if ($pieceIds && is_array($pieceIds)) {
+            // Fetch specific pieces
+            foreach ($pieceIds as $pieceId) {
+                $pieceObj = $this->piece->read($pieceId);
+                if ($pieceObj && $pieceObj->activeStatus) {
+                    $pieces[] = [
+                        'PieceID' => $pieceObj->pieceId,
+                        'Piececode' => $pieceObj->pieceCode,
+                        'Length' => $pieceObj->length,
+                        'Width' => $pieceObj->width,
+                        'RotationAllowed' => $pieceObj->rotationAllowed,
+                        'Unit' => $pieceObj->unit
+                    ];
+                }
+            }
+        } else {
+            // Fetch all active pieces using getActive() method
+            $allPieces = $this->piece->getActive();
+            foreach ($allPieces as $pieceData) {
+                $pieces[] = [
+                    'PieceID' => $pieceData['PieceID'],
+                    'Piececode' => $pieceData['Piececode'],
+                    'Length' => $pieceData['Length'],
+                    'Width' => $pieceData['Width'],
+                    'RotationAllowed' => $pieceData['RotationAllowed'],
+                    'Unit' => $pieceData['Unit']
+                ];
+            }
+        }
+        
+        return $pieces;
+    }
+    
+    /**
+     * Store auto-fill optimization results
+     */
+    private function storeAutoFillResults($sheetId, $kerfId, $mode, &$scenarios) {
+        try {
+            $this->db->beginTransaction();
+            
+            // Insert OptimizationRuns record
+            $runId = $this->db->insert(
+                "INSERT INTO OptimizationRuns (SheetID, KerfID, OptimizationMode, ExecutionDate) VALUES (:sheetId, :kerfId, :mode, GETDATE())",
+                ['sheetId' => $sheetId, 'kerfId' => $kerfId, 'mode' => $mode]
+            );
+            
+            // Insert input pieces based on calculated quantities from first scenario
+            if (!empty($scenarios) && isset($scenarios[0]['calculatedQuantities'])) {
+                foreach ($scenarios[0]['calculatedQuantities'] as $pieceId => $quantity) {
+                    if ($quantity > 0) {
+                        $this->db->execute(
+                            "INSERT INTO OptimizationInputPieces (RunID, PieceID, Quantity) VALUES (:runId, :pieceId, :quantity)",
+                            ['runId' => $runId, 'pieceId' => $pieceId, 'quantity' => $quantity]
+                        );
+                    }
+                }
+            }
+            
+            // Insert scenarios
+            foreach ($scenarios as &$scenario) {
+                $scenarioId = $this->db->insert(
+                    "INSERT INTO Scenarios (RunID, ScenarioRank, SheetsUsed, TotalPieces, WastagePercentage, YieldPercentage, DiagramData) 
+                     VALUES (:runId, :rank, :sheetsUsed, :totalPieces, :wastage, :yield, :diagramData)",
+                    [
+                        'runId' => $runId,
+                        'rank' => $scenario['scenarioRank'],
+                        'sheetsUsed' => $scenario['sheetsUsed'],
+                        'totalPieces' => $scenario['totalPieces'],
+                        'wastage' => $scenario['wastagePercentage'],
+                        'yield' => $scenario['yieldPercentage'],
+                        'diagramData' => $scenario['diagramData']
+                    ]
+                );
+                
+                $scenario['scenarioId'] = $scenarioId;
+                
+                // Insert placements
+                foreach ($scenario['placements'] as $placement) {
+                    $pieceId = $placement['pieceId'] ?? $placement['PieceID'] ?? null;
+                    if ($pieceId === null) continue;
+                    
+                    $this->db->execute(
+                        "INSERT INTO ScenarioPlacements (ScenarioID, PieceID, SheetIndex, PositionX, PositionY, IsRotated) 
+                         VALUES (:scenarioId, :pieceId, :sheetIndex, :posX, :posY, :isRotated)",
+                        [
+                            'scenarioId' => $scenarioId,
+                            'pieceId' => $pieceId,
+                            'sheetIndex' => 0,
+                            'posX' => $placement['x'],
+                            'posY' => $placement['y'],
+                            'isRotated' => isset($placement['isRotated']) && $placement['isRotated'] ? 1 : 0
+                        ]
+                    );
+                }
+            }
+            
+            $this->db->commit();
+            return $runId;
+            
+        } catch (Exception $e) {
+            $this->db->rollback();
+            throw $e;
+        }
+    }
+
+    /**
+     * Validate optimization input parameters (for manual mode)
      * 
      * @param array $input Input data
      * @return array Validation errors
@@ -223,14 +413,6 @@ class OptimizationController {
         // Validate kerfId
         if (!isset($input['kerfId']) || !is_numeric($input['kerfId']) || $input['kerfId'] <= 0) {
             $errors['kerfId'] = 'Valid kerf ID is required';
-        }
-        
-        // Validate mode (optional, has default)
-        if (isset($input['mode'])) {
-            $validModes = ['minimize_wastage', 'maximize_yield', 'minimize_sheets', 'minimize_cuts'];
-            if (!in_array($input['mode'], $validModes)) {
-                $errors['mode'] = 'Invalid optimization mode. Valid modes: ' . implode(', ', $validModes);
-            }
         }
         
         return $errors;
@@ -322,7 +504,7 @@ class OptimizationController {
                 
                 $piecesData[] = [
                     'PieceID' => $pieceObj->pieceId,
-                    'PieceCode' => $pieceObj->pieceCode,
+                    'Piececode' => $pieceObj->pieceCode,
                     'Length' => $pieceObj->length,
                     'Width' => $pieceObj->width,
                     'RotationAllowed' => $pieceObj->rotationAllowed,

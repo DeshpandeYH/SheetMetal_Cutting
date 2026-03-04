@@ -5,6 +5,119 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Optimization - Sheet Metal Cutting</title>
     <link rel="stylesheet" href="css/styles.css">
+    <style>
+        .mode-toggle {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 20px;
+        }
+        .mode-toggle button {
+            padding: 12px 24px;
+            border: 2px solid #007bff;
+            background: white;
+            color: #007bff;
+            cursor: pointer;
+            border-radius: 5px;
+            font-weight: bold;
+            transition: all 0.3s;
+        }
+        .mode-toggle button.active {
+            background: #007bff;
+            color: white;
+        }
+        .mode-toggle button:hover:not(.active) {
+            background: #e7f1ff;
+        }
+        .scenario-card {
+            border: 1px solid #ddd;
+            border-radius: 8px;
+            padding: 15px;
+            margin-bottom: 15px;
+            background: #f9f9f9;
+        }
+        .scenario-card.rank-1 {
+            border-color: #28a745;
+            background: #f0fff4;
+        }
+        .scenario-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 10px;
+        }
+        .scenario-rank {
+            background: #007bff;
+            color: white;
+            padding: 5px 12px;
+            border-radius: 15px;
+            font-weight: bold;
+        }
+        .scenario-card.rank-1 .scenario-rank {
+            background: #28a745;
+        }
+        .scenario-metrics {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+        .metric {
+            text-align: center;
+            padding: 10px;
+            background: white;
+            border-radius: 5px;
+        }
+        .metric-value {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #333;
+        }
+        .metric-label {
+            font-size: 0.8em;
+            color: #666;
+        }
+        .piece-breakdown {
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            margin-bottom: 10px;
+        }
+        .piece-breakdown h4 {
+            margin: 0 0 10px 0;
+            color: #333;
+        }
+        .piece-list {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+        .piece-tag {
+            background: #e9ecef;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-size: 0.9em;
+        }
+        .diagram-container {
+            background: white;
+            padding: 10px;
+            border-radius: 5px;
+            overflow-x: auto;
+        }
+        .auto-fill-info {
+            background: #e7f1ff;
+            border: 1px solid #007bff;
+            border-radius: 5px;
+            padding: 15px;
+            margin-bottom: 20px;
+        }
+        .auto-fill-info h3 {
+            margin: 0 0 10px 0;
+            color: #007bff;
+        }
+        .hidden {
+            display: none !important;
+        }
+    </style>
 </head>
 <body>
     <nav>
@@ -23,11 +136,26 @@
         <div id="message" class="message"></div>
         <div id="loading" class="loading">
             <div class="spinner"></div>
-            <p>Loading...</p>
+            <p>Calculating optimal layout...</p>
         </div>
 
         <div class="optimization-form">
             <h2>Configuration</h2>
+            
+            <!-- Mode Toggle -->
+            <div class="mode-toggle">
+                <button id="autoFillMode" class="active" onclick="setMode('auto_fill')">
+                    🔧 Auto-Fill (Recommended)
+                </button>
+                <button id="manualMode" onclick="setMode('manual')">
+                    ✏️ Manual Quantities
+                </button>
+            </div>
+
+            <div id="autoFillInfo" class="auto-fill-info">
+                <h3>Auto-Fill Mode</h3>
+                <p>The system will automatically calculate the optimal number of each piece type to minimize wastage on your selected sheet.</p>
+            </div>
 
             <div class="form-group">
                 <label for="sheetSelect">Select Sheet *</label>
@@ -43,30 +171,9 @@
                 </select>
             </div>
 
-            <div class="form-group">
-                <label>Optimization Mode *</label>
-                <div class="radio-group">
-                    <label class="radio-label">
-                        <input type="radio" name="optimizationMode" value="minimize_wastage" checked>
-                        Minimize Wastage
-                    </label>
-                    <label class="radio-label">
-                        <input type="radio" name="optimizationMode" value="maximize_yield">
-                        Maximize Yield
-                    </label>
-                    <label class="radio-label">
-                        <input type="radio" name="optimizationMode" value="minimize_sheets">
-                        Minimize Sheets Used
-                    </label>
-                    <label class="radio-label">
-                        <input type="radio" name="optimizationMode" value="minimize_cuts">
-                        Minimize Cutting Operations
-                    </label>
-                </div>
-            </div>
-
-            <div class="form-group">
-                <label>Select Cut Pieces *</label>
+            <!-- Piece Selection for Auto-Fill (optional - can select which pieces to consider) -->
+            <div id="pieceSelectionSection" class="form-group">
+                <label>Select Piece Types to Include (optional - leave unchecked for all)</label>
                 <div id="piecesContainer" class="pieces-container">
                     <!-- Pieces will be loaded here -->
                 </div>
@@ -75,14 +182,22 @@
                 </div>
             </div>
 
-            <div class="form-group">
+            <!-- Quantity Section (only for manual mode) -->
+            <div id="manualQuantitySection" class="form-group hidden">
+                <label>Specify Quantities (Manual Mode)</label>
+                <div id="manualPiecesContainer" class="pieces-container">
+                    <!-- Manual quantity inputs will be loaded here -->
+                </div>
+            </div>
+
+            <div id="totalQuantitySection" class="form-group hidden">
                 <label>Total Quantity</label>
                 <div id="totalQuantity" class="total-quantity">0</div>
             </div>
 
             <div class="form-actions">
                 <button id="executeBtn" class="btn btn-success" onclick="executeOptimization()" disabled>
-                    Execute Optimization
+                    🚀 Calculate Optimal Layout
                 </button>
                 <button class="btn btn-secondary" onclick="resetForm()">Reset</button>
             </div>
@@ -90,6 +205,7 @@
 
         <div id="resultsSection" class="results-section" style="display: none;">
             <h2>Optimization Results</h2>
+            <p id="resultsInfo"></p>
             <div id="resultsContainer">
                 <!-- Results will be displayed here -->
             </div>

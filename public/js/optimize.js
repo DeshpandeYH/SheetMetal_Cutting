@@ -1,19 +1,24 @@
 /**
  * Optimization Page JavaScript
  * 
- * Implements lazy loading for scenario diagrams to improve performance.
+ * Supports two modes:
+ * 1. Auto-Fill: System calculates optimal quantities automatically
+ * 2. Manual: User specifies piece quantities
  */
 
 let activeSheets = [];
 let allPieces = [];
 let allKerfs = [];
-let selectedPieces = {}; // { pieceId: quantity }
-let diagramCache = {}; // Cache for loaded diagram data
+let selectedPieceIds = new Set(); // For auto-fill mode: which piece types to consider
+let manualQuantities = {}; // For manual mode: { pieceId: quantity }
+let currentMode = 'auto_fill'; // 'auto_fill' or 'manual'
+let diagramCache = {};
 
 // Load data on page load
 document.addEventListener('DOMContentLoaded', () => {
     loadInitialData();
     setupEventListeners();
+    setMode('auto_fill'); // Default to auto-fill
 });
 
 /**
@@ -27,8 +32,8 @@ async function loadInitialData() {
         activeSheets = sheetsResponse.data || [];
         populateSheetSelect();
 
-        // Load all pieces
-        const piecesResponse = await apiRequest('/pieces');
+        // Load all active pieces
+        const piecesResponse = await apiRequest('/pieces/active');
         allPieces = piecesResponse.data || [];
         renderPiecesSelector();
 
@@ -37,6 +42,7 @@ async function loadInitialData() {
         allKerfs = kerfsResponse.data || [];
         populateKerfSelect();
 
+        validateForm();
     } catch (error) {
         showMessage('Failed to load data: ' + error.message, 'error');
     } finally {
@@ -48,14 +54,38 @@ async function loadInitialData() {
  * Setup event listeners
  */
 function setupEventListeners() {
-    // Listen for changes to validate form
     document.getElementById('sheetSelect').addEventListener('change', validateForm);
     document.getElementById('kerfSelect').addEventListener('change', validateForm);
+}
+
+/**
+ * Set optimization mode
+ */
+function setMode(mode) {
+    currentMode = mode;
     
-    // Listen for optimization mode changes
-    document.querySelectorAll('input[name="optimizationMode"]').forEach(radio => {
-        radio.addEventListener('change', validateForm);
-    });
+    // Update button states
+    document.getElementById('autoFillMode').classList.toggle('active', mode === 'auto_fill');
+    document.getElementById('manualMode').classList.toggle('active', mode === 'manual');
+    
+    // Show/hide relevant sections
+    document.getElementById('autoFillInfo').classList.toggle('hidden', mode !== 'auto_fill');
+    document.getElementById('pieceSelectionSection').classList.toggle('hidden', mode === 'manual');
+    document.getElementById('manualQuantitySection').classList.toggle('hidden', mode !== 'manual');
+    document.getElementById('totalQuantitySection').classList.toggle('hidden', mode !== 'manual');
+    
+    // Update button text
+    const executeBtn = document.getElementById('executeBtn');
+    executeBtn.textContent = mode === 'auto_fill' 
+        ? '🚀 Calculate Optimal Layout' 
+        : '🚀 Execute Optimization';
+    
+    // Render appropriate piece selector
+    if (mode === 'manual') {
+        renderManualPiecesSelector();
+    }
+    
+    validateForm();
 }
 
 /**
@@ -63,15 +93,12 @@ function setupEventListeners() {
  */
 function populateSheetSelect() {
     const select = document.getElementById('sheetSelect');
-    const defaultOption = select.querySelector('option[value=""]');
-    
-    select.innerHTML = '';
-    select.appendChild(defaultOption);
+    select.innerHTML = '<option value="">-- Select a sheet --</option>';
 
     activeSheets.forEach(sheet => {
         const option = document.createElement('option');
         option.value = sheet.sheetId;
-        option.textContent = `${sheet.materialType} - ${sheet.length}x${sheet.width}x${sheet.thickness} ${sheet.unit}`;
+        option.textContent = `${sheet.materialType} - ${sheet.length}×${sheet.width}×${sheet.thickness} ${sheet.unit}`;
         select.appendChild(option);
     });
 }
@@ -81,10 +108,7 @@ function populateSheetSelect() {
  */
 function populateKerfSelect() {
     const select = document.getElementById('kerfSelect');
-    const defaultOption = select.querySelector('option[value=""]');
-    
-    select.innerHTML = '';
-    select.appendChild(defaultOption);
+    select.innerHTML = '<option value="">-- Select a kerf --</option>';
 
     allKerfs.forEach(kerf => {
         const option = document.createElement('option');
@@ -95,7 +119,7 @@ function populateKerfSelect() {
 }
 
 /**
- * Render pieces selector with quantity inputs
+ * Render pieces selector for auto-fill mode (checkboxes only, no quantities)
  */
 function renderPiecesSelector() {
     const container = document.getElementById('piecesContainer');
@@ -111,44 +135,86 @@ function renderPiecesSelector() {
     emptyState.style.display = 'none';
 
     container.innerHTML = allPieces.map(piece => `
-        <div class="piece-item">
-            <label class="piece-checkbox">
+        <div class="piece-item" style="padding: 8px; border: 1px solid #ddd; border-radius: 4px; margin-bottom: 5px;">
+            <label class="piece-checkbox" style="display: flex; align-items: center; cursor: pointer;">
                 <input type="checkbox" 
-                       id="piece_${piece.pieceId}" 
+                       id="autopiece_${piece.pieceId}" 
                        value="${piece.pieceId}"
-                       onchange="togglePiece(${piece.pieceId})">
+                       onchange="toggleAutoFillPiece(${piece.pieceId})"
+                       style="margin-right: 10px;">
                 <span class="piece-info">
-                    ${piece.pieceCode} - ${piece.length}x${piece.width} ${piece.unit}
-                    ${piece.rotationAllowed ? '(Rotation allowed)' : ''}
+                    <strong>${piece.pieceCode}</strong> - ${piece.length}×${piece.width} ${piece.unit}
+                    ${piece.rotationAllowed ? '<span style="color: #28a745;">(Rotation ✓)</span>' : ''}
                 </span>
             </label>
-            <div class="quantity-input" id="quantity_container_${piece.pieceId}" style="display: none;">
-                <label for="quantity_${piece.pieceId}">Quantity:</label>
+        </div>
+    `).join('');
+}
+
+/**
+ * Render pieces selector for manual mode (with quantity inputs)
+ */
+function renderManualPiecesSelector() {
+    const container = document.getElementById('manualPiecesContainer');
+
+    if (allPieces.length === 0) {
+        container.innerHTML = '<p>No cut pieces available.</p>';
+        return;
+    }
+
+    container.innerHTML = allPieces.map(piece => `
+        <div class="piece-item" style="padding: 10px; border: 1px solid #ddd; border-radius: 4px; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center;">
+            <label class="piece-checkbox" style="display: flex; align-items: center; cursor: pointer; flex: 1;">
+                <input type="checkbox" 
+                       id="manualpiece_${piece.pieceId}" 
+                       value="${piece.pieceId}"
+                       onchange="toggleManualPiece(${piece.pieceId})"
+                       style="margin-right: 10px;">
+                <span class="piece-info">
+                    <strong>${piece.pieceCode}</strong> - ${piece.length}×${piece.width} ${piece.unit}
+                </span>
+            </label>
+            <div id="manual_qty_${piece.pieceId}" style="display: none;">
+                <label style="margin-right: 5px;">Qty:</label>
                 <input type="number" 
                        id="quantity_${piece.pieceId}" 
                        min="1" 
                        value="1"
-                       onchange="updateQuantity(${piece.pieceId})"
-                       oninput="updateQuantity(${piece.pieceId})">
+                       style="width: 60px; padding: 5px;"
+                       onchange="updateManualQuantity(${piece.pieceId})"
+                       oninput="updateManualQuantity(${piece.pieceId})">
             </div>
         </div>
     `).join('');
 }
 
 /**
- * Toggle piece selection
+ * Toggle piece selection for auto-fill mode
  */
-function togglePiece(pieceId) {
-    const checkbox = document.getElementById(`piece_${pieceId}`);
-    const quantityContainer = document.getElementById(`quantity_container_${pieceId}`);
-    const quantityInput = document.getElementById(`quantity_${pieceId}`);
+function toggleAutoFillPiece(pieceId) {
+    const checkbox = document.getElementById(`autopiece_${pieceId}`);
+    if (checkbox.checked) {
+        selectedPieceIds.add(pieceId);
+    } else {
+        selectedPieceIds.delete(pieceId);
+    }
+    validateForm();
+}
+
+/**
+ * Toggle piece selection for manual mode
+ */
+function toggleManualPiece(pieceId) {
+    const checkbox = document.getElementById(`manualpiece_${pieceId}`);
+    const qtyContainer = document.getElementById(`manual_qty_${pieceId}`);
+    const qtyInput = document.getElementById(`quantity_${pieceId}`);
 
     if (checkbox.checked) {
-        quantityContainer.style.display = 'flex';
-        selectedPieces[pieceId] = parseInt(quantityInput.value) || 1;
+        qtyContainer.style.display = 'block';
+        manualQuantities[pieceId] = parseInt(qtyInput.value) || 1;
     } else {
-        quantityContainer.style.display = 'none';
-        delete selectedPieces[pieceId];
+        qtyContainer.style.display = 'none';
+        delete manualQuantities[pieceId];
     }
 
     updateTotalQuantity();
@@ -156,43 +222,28 @@ function togglePiece(pieceId) {
 }
 
 /**
- * Update quantity for a piece
+ * Update quantity for manual mode
  */
-function updateQuantity(pieceId) {
-    const quantityInput = document.getElementById(`quantity_${pieceId}`);
-    const quantity = parseInt(quantityInput.value) || 0;
-
-    if (quantity > 0) {
-        selectedPieces[pieceId] = quantity;
+function updateManualQuantity(pieceId) {
+    const qtyInput = document.getElementById(`quantity_${pieceId}`);
+    const quantity = parseInt(qtyInput.value) || 1;
+    
+    if (quantity < 1) {
+        qtyInput.value = 1;
+        manualQuantities[pieceId] = 1;
     } else {
-        quantityInput.value = 1;
-        selectedPieces[pieceId] = 1;
+        manualQuantities[pieceId] = quantity;
     }
 
     updateTotalQuantity();
 }
 
 /**
- * Update total quantity display
+ * Update total quantity display (manual mode only)
  */
 function updateTotalQuantity() {
-    const total = Object.values(selectedPieces).reduce((sum, qty) => sum + qty, 0);
-    const totalDisplay = document.getElementById('totalQuantity');
-    totalDisplay.textContent = total;
-    
-    // Warn if approaching or exceeding limit
-    const MAX_PIECES = 100;
-    if (total > MAX_PIECES) {
-        totalDisplay.style.color = '#d32f2f';
-        totalDisplay.title = `Exceeds maximum limit of ${MAX_PIECES} pieces`;
-        showMessage(`Warning: Total piece count (${total}) exceeds the maximum limit of ${MAX_PIECES}. Please reduce quantities.`, 'error');
-    } else if (total > MAX_PIECES * 0.9) {
-        totalDisplay.style.color = '#f57c00';
-        totalDisplay.title = `Approaching maximum limit of ${MAX_PIECES} pieces`;
-    } else {
-        totalDisplay.style.color = '';
-        totalDisplay.title = '';
-    }
+    const total = Object.values(manualQuantities).reduce((sum, qty) => sum + qty, 0);
+    document.getElementById('totalQuantity').textContent = total;
 }
 
 /**
@@ -201,13 +252,16 @@ function updateTotalQuantity() {
 function validateForm() {
     const sheetId = document.getElementById('sheetSelect').value;
     const kerfId = document.getElementById('kerfSelect').value;
-    const mode = document.querySelector('input[name="optimizationMode"]:checked')?.value;
-    const hasPieces = Object.keys(selectedPieces).length > 0;
-
-    const isValid = sheetId && kerfId && mode && hasPieces;
+    
+    let isValid = sheetId && kerfId;
+    
+    if (currentMode === 'manual') {
+        // Manual mode requires at least one piece with quantity
+        isValid = isValid && Object.keys(manualQuantities).length > 0;
+    }
+    // Auto-fill mode: no piece selection required (uses all active pieces by default)
     
     document.getElementById('executeBtn').disabled = !isValid;
-    
     return isValid;
 }
 
@@ -216,38 +270,51 @@ function validateForm() {
  */
 async function executeOptimization() {
     if (!validateForm()) {
-        showMessage('Please complete all required fields', 'error');
+        showMessage('Please select a sheet and kerf', 'error');
         return;
     }
 
     const sheetId = parseInt(document.getElementById('sheetSelect').value);
     const kerfId = parseInt(document.getElementById('kerfSelect').value);
-    const mode = document.querySelector('input[name="optimizationMode"]:checked').value;
 
-    // Build pieces array
-    const pieces = Object.entries(selectedPieces).map(([pieceId, quantity]) => ({
-        pieceId: parseInt(pieceId),
-        quantity: quantity
-    }));
-
-    const requestData = {
-        sheetId: sheetId,
-        pieces: pieces,
-        kerfId: kerfId,
-        mode: mode
-    };
+    let requestData;
+    
+    if (currentMode === 'auto_fill') {
+        requestData = {
+            sheetId: sheetId,
+            kerfId: kerfId,
+            mode: 'auto_fill'
+        };
+        
+        // Add selected piece IDs if any were specifically selected
+        if (selectedPieceIds.size > 0) {
+            requestData.pieceIds = Array.from(selectedPieceIds);
+        }
+    } else {
+        // Manual mode
+        const pieces = Object.entries(manualQuantities).map(([pieceId, quantity]) => ({
+            pieceId: parseInt(pieceId),
+            quantity: quantity
+        }));
+        
+        requestData = {
+            sheetId: sheetId,
+            pieces: pieces,
+            kerfId: kerfId,
+            mode: 'minimize_wastage'
+        };
+    }
 
     showLoading(true);
     try {
         const response = await apiRequest('/optimize', 'POST', requestData);
         
-        // Store results in session storage for results page
+        // Store results
         sessionStorage.setItem('optimizationResults', JSON.stringify(response.data));
         
-        showMessage('Optimization completed successfully');
+        showMessage('Optimization completed successfully!', 'success');
         displayResults(response.data);
     } catch (error) {
-        // Use detailed error display
         showDetailedError(error);
     } finally {
         showLoading(false);
@@ -255,135 +322,79 @@ async function executeOptimization() {
 }
 
 /**
- * Display optimization results
+ * Display optimization results with scenario cards
  */
 function displayResults(data) {
     const resultsSection = document.getElementById('resultsSection');
     const resultsContainer = document.getElementById('resultsContainer');
+    const resultsInfo = document.getElementById('resultsInfo');
 
     if (!data || !data.scenarios || data.scenarios.length === 0) {
-        resultsContainer.innerHTML = '<p>No scenarios generated</p>';
+        resultsContainer.innerHTML = '<p class="empty-state">No scenarios could be generated. Try different parameters.</p>';
         resultsSection.style.display = 'block';
         return;
     }
 
-    resultsContainer.innerHTML = `
-        <div class="results-header">
-            <p>Optimization completed successfully! ${data.scenarios.length} scenarios generated.</p>
-            <a href="results.html" class="btn btn-success">View Full Results & Comparison</a>
-        </div>
-        <div class="scenarios-list">
-            ${data.scenarios.map((scenario, index) => `
-                <div class="scenario-card">
-                    <h3>Scenario ${index + 1} (Rank ${scenario.rank})</h3>
-                    <div class="scenario-metrics">
-                        <div class="metric">
-                            <span class="metric-label">Sheets Used:</span>
-                            <span class="metric-value">${scenario.sheetsUsed}</span>
-                        </div>
-                        <div class="metric">
-                            <span class="metric-label">Total Pieces:</span>
-                            <span class="metric-value">${scenario.totalPieces}</span>
-                        </div>
-                        <div class="metric">
-                            <span class="metric-label">Wastage:</span>
-                            <span class="metric-value">${scenario.wastagePercentage}%</span>
-                        </div>
-                        <div class="metric">
-                            <span class="metric-label">Yield:</span>
-                            <span class="metric-value">${scenario.yieldPercentage}%</span>
-                        </div>
-                    </div>
-                    <button class="btn btn-primary" onclick="viewScenarioDetails(${scenario.scenarioId})">
-                        View Diagram
-                    </button>
+    resultsInfo.textContent = `Generated ${data.scenarios.length} optimization scenario${data.scenarios.length > 1 ? 's' : ''}. Scenarios are ranked by wastage (lower is better).`;
+
+    resultsContainer.innerHTML = data.scenarios.map((scenario, index) => `
+        <div class="scenario-card ${scenario.rank === 1 ? 'rank-1' : ''}">
+            <div class="scenario-header">
+                <h3>${scenario.strategy}</h3>
+                <span class="scenario-rank">${scenario.rank === 1 ? '🏆 Best' : '#' + scenario.rank}</span>
+            </div>
+            
+            <div class="scenario-metrics">
+                <div class="metric">
+                    <div class="metric-value">${scenario.wastagePercentage}%</div>
+                    <div class="metric-label">Wastage</div>
                 </div>
-            `).join('')}
-        </div>
-        <div id="diagramModal" class="modal" style="display: none;">
-            <div class="modal-content">
-                <div class="modal-header">
-                    <h2 id="diagramTitle">Scenario Diagram</h2>
-                    <button class="modal-close" onclick="closeDiagramModal()">&times;</button>
+                <div class="metric">
+                    <div class="metric-value">${scenario.yieldPercentage}%</div>
+                    <div class="metric-label">Yield</div>
                 </div>
-                <div class="modal-body">
-                    <div class="diagram-controls">
-                        <button class="btn btn-secondary" onclick="resetDiagramView()">Reset View</button>
-                        <span class="diagram-hint">Use mouse wheel to zoom, click and drag to pan</span>
-                    </div>
-                    <div class="canvas-container" style="height: 600px; border: 1px solid #ddd; margin-top: 10px;">
-                        <canvas id="scenarioDiagramCanvas"></canvas>
-                    </div>
+                <div class="metric">
+                    <div class="metric-value">${scenario.totalPieces}</div>
+                    <div class="metric-label">Total Pieces</div>
+                </div>
+                <div class="metric">
+                    <div class="metric-value">${scenario.sheetsUsed}</div>
+                    <div class="metric-label">Sheets Used</div>
                 </div>
             </div>
+            
+            ${scenario.pieceBreakdown && scenario.pieceBreakdown.length > 0 ? `
+                <div class="piece-breakdown">
+                    <h4>Piece Breakdown:</h4>
+                    <div class="piece-list">
+                        ${scenario.pieceBreakdown.map(p => `
+                            <span class="piece-tag">${p.pieceCode}: ${p.quantity} pcs (${p.dimensions})</span>
+                        `).join('')}
+                    </div>
+                </div>
+            ` : ''}
+            
+            <div class="diagram-container">
+                <canvas id="diagram_${index}" width="600" height="400"></canvas>
+            </div>
         </div>
-    `;
+    `).join('');
 
     resultsSection.style.display = 'block';
-    resultsSection.scrollIntoView({ behavior: 'smooth' });
-}
-
-let currentDiagram = null;
-
-/**
- * View scenario details with diagram
- * Implements lazy loading - diagram data is only fetched when user requests it
- */
-async function viewScenarioDetails(scenarioId) {
-    showLoading(true);
-    try {
-        // Check cache first
-        let diagramData;
-        if (diagramCache[scenarioId]) {
-            diagramData = diagramCache[scenarioId];
-        } else {
-            // Fetch diagram data (lazy loading)
-            const response = await apiRequest(`/scenarios/${scenarioId}/diagram`);
-            diagramData = response.data;
-            
-            // Store in cache
-            diagramCache[scenarioId] = diagramData;
-        }
-        
-        // Show modal
-        const modal = document.getElementById('diagramModal');
-        const title = document.getElementById('diagramTitle');
-        title.textContent = `Scenario ${scenarioId} - Nesting Diagram`;
-        modal.style.display = 'flex';
-        
-        // Initialize diagram
+    
+    // Render diagrams
+    data.scenarios.forEach((scenario, index) => {
         setTimeout(() => {
             try {
-                currentDiagram = new NestingDiagram('scenarioDiagramCanvas', diagramData);
-            } catch (error) {
-                console.error('Error creating diagram:', error);
-                showMessage('Failed to render diagram: ' + error.message, 'error');
+                const diagramData = JSON.parse(scenario.diagramData);
+                new NestingDiagram(`diagram_${index}`, diagramData);
+            } catch (e) {
+                console.error('Error rendering diagram:', e);
             }
-        }, 100);
-        
-    } catch (error) {
-        showMessage('Failed to load scenario diagram: ' + error.message, 'error');
-    } finally {
-        showLoading(false);
-    }
-}
+        }, 100 * index);
+    });
 
-/**
- * Close diagram modal
- */
-function closeDiagramModal() {
-    const modal = document.getElementById('diagramModal');
-    modal.style.display = 'none';
-    currentDiagram = null;
-}
-
-/**
- * Reset diagram view
- */
-function resetDiagramView() {
-    if (currentDiagram) {
-        currentDiagram.reset();
-    }
+    resultsSection.scrollIntoView({ behavior: 'smooth' });
 }
 
 /**
@@ -392,24 +403,69 @@ function resetDiagramView() {
 function resetForm() {
     document.getElementById('sheetSelect').value = '';
     document.getElementById('kerfSelect').value = '';
-    document.querySelector('input[name="optimizationMode"][value="minimize_wastage"]').checked = true;
     
-    // Uncheck all pieces
+    // Reset auto-fill selections
+    selectedPieceIds.clear();
     allPieces.forEach(piece => {
-        const checkbox = document.getElementById(`piece_${piece.pieceId}`);
-        if (checkbox) {
-            checkbox.checked = false;
-        }
-        const quantityContainer = document.getElementById(`quantity_container_${piece.pieceId}`);
-        if (quantityContainer) {
-            quantityContainer.style.display = 'none';
-        }
+        const checkbox = document.getElementById(`autopiece_${piece.pieceId}`);
+        if (checkbox) checkbox.checked = false;
     });
-
-    selectedPieces = {};
+    
+    // Reset manual selections
+    manualQuantities = {};
+    allPieces.forEach(piece => {
+        const checkbox = document.getElementById(`manualpiece_${piece.pieceId}`);
+        if (checkbox) checkbox.checked = false;
+        const qtyContainer = document.getElementById(`manual_qty_${piece.pieceId}`);
+        if (qtyContainer) qtyContainer.style.display = 'none';
+    });
+    
     updateTotalQuantity();
     validateForm();
-
-    // Hide results
     document.getElementById('resultsSection').style.display = 'none';
+}
+
+/**
+ * Show loading state
+ */
+function showLoading(show) {
+    const loading = document.getElementById('loading');
+    if (loading) {
+        loading.style.display = show ? 'flex' : 'none';
+    }
+}
+
+/**
+ * Show message
+ */
+function showMessage(text, type = 'info') {
+    const messageDiv = document.getElementById('message');
+    if (messageDiv) {
+        messageDiv.textContent = text;
+        messageDiv.className = `message ${type}`;
+        messageDiv.style.display = 'block';
+        
+        if (type !== 'error') {
+            setTimeout(() => {
+                messageDiv.style.display = 'none';
+            }, 5000);
+        }
+    }
+}
+
+/**
+ * Show detailed error
+ */
+function showDetailedError(error) {
+    let message = 'An error occurred';
+    
+    if (error.message) {
+        message = error.message;
+    }
+    
+    if (error.suggestions && Array.isArray(error.suggestions)) {
+        message += '\n\nSuggestions:\n• ' + error.suggestions.join('\n• ');
+    }
+    
+    showMessage(message, 'error');
 }

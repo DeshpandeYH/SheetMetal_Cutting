@@ -3,11 +3,19 @@
  * Handles all API communication with consistent error handling
  */
 
-// Detect if we're running in a subdirectory (like XAMPP htdocs/sheet-cutting)
-// Use direct .php endpoints to bypass .htaccess issues
-const API_BASE_URL = window.location.pathname.includes('/sheet-cutting/') 
-    ? '/sheet-cutting/api' 
-    : '/api';
+// Detect if we're running in a subdirectory (like XAMPP htdocs)
+// Extract the base path dynamically from current URL
+function getBasePath() {
+    const path = window.location.pathname;
+    // Match common folder patterns (SheetMetal_Cutting, sheet-cutting, etc.)
+    const match = path.match(/^(\/[^\/]+)/);
+    if (match && !path.startsWith('/public') && !path.startsWith('/api')) {
+        return match[1] + '/api';
+    }
+    return '/api';
+}
+
+const API_BASE_URL = getBasePath();
 
 // Map endpoints to direct PHP files (bypasses .htaccess routing)
 const ENDPOINT_MAP = {

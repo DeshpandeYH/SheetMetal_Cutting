@@ -1,25 +1,27 @@
 <?php
 
 /**
- * NestingEngine - Core bin-packing algorithm for sheet metal cutting optimization
+ * NestingEngine - Advanced Multi-Algorithm Sheet Metal Cutting Optimizer
  * 
- * Implements First-Fit Decreasing Height (FFDH) shelf-based packing algorithm
- * with support for piece rotation and kerf spacing.
+ * Uses multiple algorithms and heuristics to find optimal packing:
+ * 1. MaxRects - Maintains free rectangles with multiple selection heuristics
+ * 2. Guillotine - Practical for sheet metal (straight cuts)
+ * 3. Strip Packing - Grid-based approach for similar pieces
+ * 
+ * Tries many combinations and returns the best result.
  */
+
+require_once __DIR__ . '/MaxRectsBinPack.php';
+require_once __DIR__ . '/GuillotineBinPack.php';
+
 class NestingEngine {
     private $sheet;
     private $pieces;
     private $kerf;
-    private $placements = [];
-    private $shelves = [];
     
-    /**
-     * Constructor
-     * 
-     * @param array $sheet Sheet data with Length, Width
-     * @param array $pieces Array of pieces with PieceID, Length, Width, RotationAllowed, Quantity
-     * @param float $kerf Kerf width to apply between pieces
-     */
+    // Fixed spacing between pieces
+    const PIECE_SPACING = 5;
+    
     public function __construct($sheet, $pieces, $kerf) {
         $this->sheet = $sheet;
         $this->pieces = $pieces;
@@ -27,13 +29,9 @@ class NestingEngine {
     }
     
     /**
-     * Execute optimization using FFDH algorithm
-     * 
-     * @param string $mode Optimization mode (affects sorting strategy)
-     * @return array Result with success status, placements, and metrics
+     * Execute optimization using best of multiple algorithms
      */
     public function optimize($mode = 'standard') {
-        // Handle edge cases
         if (empty($this->pieces)) {
             return [
                 'success' => true,
@@ -42,323 +40,322 @@ class NestingEngine {
             ];
         }
         
-        // Sort pieces based on mode
-        $sortedPieces = $this->sortPieces($mode);
+        $expandedPieces = $this->expandPieces();
+        $results = [];
         
-        // Execute bin packing
-        $result = $this->binPack($sortedPieces);
-        
-        if (!$result['success']) {
-            return $result;
+        // Strategy 1: Try strip packing first (best for uniform pieces)
+        $stripResult = $this->tryStripPacking($expandedPieces);
+        if ($stripResult['success']) {
+            $results[] = $stripResult;
         }
         
-        // Calculate metrics
-        $metrics = $this->calculateMetrics($result['placements']);
+        // Strategy 2: Try MaxRects with multiple heuristics and sort orders
+        $maxRectsResults = $this->tryMaxRects($expandedPieces);
+        $results = array_merge($results, $maxRectsResults);
+        
+        // Strategy 3: Try Guillotine with multiple configurations
+        $guillotineResults = $this->tryGuillotine($expandedPieces);
+        $results = array_merge($results, $guillotineResults);
+        
+        // Find best result (highest utilization with all pieces placed)
+        $bestResult = $this->selectBestResult($results, count($expandedPieces));
+        
+        if ($bestResult === null) {
+            return [
+                'success' => false,
+                'error' => 'PACKING_FAILED',
+                'message' => 'Unable to pack pieces on sheet',
+                'placements' => []
+            ];
+        }
+        
+        $metrics = $this->calculateMetrics($bestResult['placements']);
         
         return [
-            'success' => true,
-            'placements' => $result['placements'],
+            'success' => $bestResult['success'],
+            'placements' => $bestResult['placements'],
             'metrics' => $metrics
         ];
     }
     
     /**
-     * Sort pieces based on optimization mode
-     * 
-     * @param string $mode Optimization mode
-     * @return array Sorted pieces
+     * Strip packing - Best for pieces of similar or same dimensions
+     * Places pieces in rows, filling each row before starting next
      */
-    private function sortPieces($mode) {
-        $expandedPieces = [];
+    private function tryStripPacking($pieces) {
+        $usableWidth = $this->sheet['Width'] - (2 * $this->kerf);
+        $usableHeight = $this->sheet['Length'] - (2 * $this->kerf);
         
-        // Expand pieces by quantity
-        foreach ($this->pieces as $piece) {
-            $quantity = isset($piece['Quantity']) ? $piece['Quantity'] : 1;
-            for ($i = 0; $i < $quantity; $i++) {
-                $expandedPieces[] = $piece;
-            }
-        }
+        // Sort by height descending for better strip packing
+        usort($pieces, function($a, $b) {
+            return $b['Length'] <=> $a['Length'];
+        });
         
-        // Sort based on mode
-        switch ($mode) {
-            case 'width_first':
-                usort($expandedPieces, function($a, $b) {
-                    return $b['Width'] <=> $a['Width'];
-                });
-                break;
-            
-            case 'length_first':
-                usort($expandedPieces, function($a, $b) {
-                    return $b['Length'] <=> $a['Length'];
-                });
-                break;
-            
-            case 'random':
-                shuffle($expandedPieces);
-                break;
-            
-            case 'standard':
-            case 'with_rotation':
-            default:
-                // Sort by area (largest first) - FFDH standard
-                usort($expandedPieces, function($a, $b) {
-                    $areaA = $a['Length'] * $a['Width'];
-                    $areaB = $b['Length'] * $b['Width'];
-                    return $areaB <=> $areaA;
-                });
-                break;
-        }
+        $placements = [];
+        $currentX = $this->kerf;
+        $currentY = $this->kerf;
+        $rowHeight = 0;
         
-        return $expandedPieces;
-    }
-    
-    /**
-     * Execute First-Fit Decreasing Height bin packing algorithm
-     * 
-     * @param array $pieces Sorted pieces to pack
-     * @return array Result with success status and placements
-     */
-    private function binPack($pieces) {
-        $this->placements = [];
-        $this->shelves = [];
-        
-        // Initialize first shelf
-        $currentShelf = [
-            'y' => 0,
-            'height' => 0,
-            'remainingWidth' => $this->sheet['Width']
-        ];
-        
-        foreach ($pieces as $index => $piece) {
-            $placed = false;
+        foreach ($pieces as $piece) {
+            $width = $piece['Width'];
+            $height = $piece['Length'];
+            $rotated = false;
             
-            // Check if piece is too large for sheet (both orientations)
-            $fitsNormally = ($piece['Length'] <= $this->sheet['Length'] && $piece['Width'] <= $this->sheet['Width']);
-            $fitsRotated = ($piece['Width'] <= $this->sheet['Length'] && $piece['Length'] <= $this->sheet['Width']);
-            
-            if (!$fitsNormally && !$fitsRotated) {
-                return [
-                    'success' => false,
-                    'error' => 'PIECE_TOO_LARGE',
-                    'message' => "Piece {$piece['PieceID']} ({$piece['Length']}x{$piece['Width']}) is too large for the sheet ({$this->sheet['Length']}x{$this->sheet['Width']})",
-                    'placements' => $this->placements
-                ];
-            }
-            
-            // Try both orientations if rotation allowed
-            $orientations = $this->getOrientations($piece);
-            
-            foreach ($orientations as $orientation) {
-                // Try placing on current shelf
-                if ($this->tryPlaceOnShelf($piece, $orientation, $currentShelf)) {
-                    $placed = true;
-                    break;
-                }
-                
-                // Try placing on new shelf
-                if ($this->tryPlaceOnNewShelf($piece, $orientation, $currentShelf)) {
-                    $placed = true;
-                    break;
+            // Try to fit in current row
+            if ($currentX + $width + self::PIECE_SPACING > $this->kerf + $usableWidth) {
+                // Try rotated
+                if (isset($piece['RotationAllowed']) && $piece['RotationAllowed']) {
+                    if ($currentX + $height + self::PIECE_SPACING <= $this->kerf + $usableWidth) {
+                        list($width, $height) = [$height, $width];
+                        $rotated = true;
+                    } else {
+                        // Move to next row
+                        $currentX = $this->kerf;
+                        $currentY += $rowHeight + self::PIECE_SPACING;
+                        $rowHeight = 0;
+                    }
+                } else {
+                    // Move to next row
+                    $currentX = $this->kerf;
+                    $currentY += $rowHeight + self::PIECE_SPACING;
+                    $rowHeight = 0;
                 }
             }
             
-            if (!$placed) {
-                return [
-                    'success' => false,
-                    'error' => 'INSUFFICIENT_SPACE',
-                    'message' => "Unable to fit all pieces. Placed {$index} of " . count($pieces) . " pieces.",
-                    'placements' => $this->placements
-                ];
+            // Check if piece fits on sheet
+            if ($currentY + $height > $this->kerf + $usableHeight) {
+                // Try rotated if not already
+                if (!$rotated && isset($piece['RotationAllowed']) && $piece['RotationAllowed']) {
+                    list($width, $height) = [$piece['Length'], $piece['Width']];
+                    $rotated = true;
+                    
+                    // Reset to start of new row if needed
+                    if ($currentX + $width + self::PIECE_SPACING > $this->kerf + $usableWidth) {
+                        $currentX = $this->kerf;
+                        $currentY += $rowHeight + self::PIECE_SPACING;
+                        $rowHeight = 0;
+                    }
+                    
+                    if ($currentY + $height > $this->kerf + $usableHeight) {
+                        return ['success' => false, 'placements' => $placements, 'utilization' => 0];
+                    }
+                } else {
+                    return ['success' => false, 'placements' => $placements, 'utilization' => 0];
+                }
             }
+            
+            // Place piece
+            $placements[] = [
+                'x' => $currentX,
+                'y' => $currentY,
+                'width' => $width,
+                'height' => $height,
+                'isRotated' => $rotated,
+                'pieceId' => $piece['PieceID']
+            ];
+            
+            $currentX += $width + self::PIECE_SPACING;
+            $rowHeight = max($rowHeight, $height);
         }
+        
+        $utilization = $this->calculateUtilization($placements);
         
         return [
             'success' => true,
-            'placements' => $this->placements
+            'placements' => $placements,
+            'utilization' => $utilization,
+            'wastage' => 100 - $utilization
         ];
     }
     
     /**
-     * Get possible orientations for a piece
-     * 
-     * @param array $piece Piece data
-     * @return array Array of orientations with width, height, and rotated flag
+     * Try MaxRects algorithm with reduced configurations for speed
      */
-    private function getOrientations($piece) {
-        $orientations = [
-            [
-                'width' => $piece['Width'],
-                'height' => $piece['Length'],
-                'rotated' => false
-            ]
+    private function tryMaxRects($pieces) {
+        $results = [];
+        
+        // Use only the most effective heuristics
+        $heuristics = [
+            MaxRectsBinPack::BEST_AREA_FIT,
+            MaxRectsBinPack::BEST_SHORT_SIDE_FIT,
+            MaxRectsBinPack::BOTTOM_LEFT
         ];
         
-        // Add rotated orientation if allowed
-        if (isset($piece['RotationAllowed']) && $piece['RotationAllowed']) {
-            $orientations[] = [
-                'width' => $piece['Length'],
-                'height' => $piece['Width'],
-                'rotated' => true
-            ];
-        }
+        // Reduced sort orders
+        $sortOrders = ['area', 'height'];
         
-        return $orientations;
-    }
-    
-    /**
-     * Try to place piece on current shelf
-     * 
-     * @param array $piece Piece data
-     * @param array $orientation Orientation data
-     * @param array &$currentShelf Current shelf reference
-     * @return bool True if placed successfully
-     */
-    private function tryPlaceOnShelf($piece, $orientation, &$currentShelf) {
-        $adjustedWidth = $orientation['width'] + $this->kerf;
-        $adjustedHeight = $orientation['height'] + $this->kerf;
-        
-        // Check if piece fits on current shelf
-        if ($adjustedWidth <= $currentShelf['remainingWidth'] && 
-            $adjustedHeight <= $currentShelf['height']) {
+        foreach ($sortOrders as $sortOrder) {
+            $sortedPieces = $this->sortPieces($pieces, $sortOrder);
             
-            $x = $this->sheet['Width'] - $currentShelf['remainingWidth'];
-            $y = $currentShelf['y'];
-            
-            // Boundary check
-            if (!$this->checkBoundary($x, $y, $orientation['width'], $orientation['height'])) {
-                return false;
-            }
-            
-            // Overlap check
-            if ($this->checkOverlap($x, $y, $orientation['width'], $orientation['height'])) {
-                return false;
-            }
-            
-            // Place the piece
-            $this->placements[] = [
-                'PieceID' => $piece['PieceID'],
-                'x' => $x,
-                'y' => $y,
-                'width' => $orientation['width'],
-                'height' => $orientation['height'],
-                'isRotated' => $orientation['rotated']
-            ];
-            
-            $currentShelf['remainingWidth'] -= $adjustedWidth;
-            return true;
-        }
-        
-        return false;
-    }
-    
-    /**
-     * Try to place piece on a new shelf
-     * 
-     * @param array $piece Piece data
-     * @param array $orientation Orientation data
-     * @param array &$currentShelf Current shelf reference
-     * @return bool True if placed successfully
-     */
-    private function tryPlaceOnNewShelf($piece, $orientation, &$currentShelf) {
-        $adjustedWidth = $orientation['width'] + $this->kerf;
-        $adjustedHeight = $orientation['height'] + $this->kerf;
-        
-        // Calculate new shelf position
-        $newShelfY = $currentShelf['y'] + $currentShelf['height'];
-        
-        // Check if new shelf fits within sheet
-        if ($adjustedWidth <= $this->sheet['Width'] && 
-            $newShelfY + $adjustedHeight <= $this->sheet['Length']) {
-            
-            $x = 0;
-            $y = $newShelfY;
-            
-            // Boundary check
-            if (!$this->checkBoundary($x, $y, $orientation['width'], $orientation['height'])) {
-                return false;
-            }
-            
-            // Overlap check
-            if ($this->checkOverlap($x, $y, $orientation['width'], $orientation['height'])) {
-                return false;
-            }
-            
-            // Place the piece
-            $this->placements[] = [
-                'PieceID' => $piece['PieceID'],
-                'x' => $x,
-                'y' => $y,
-                'width' => $orientation['width'],
-                'height' => $orientation['height'],
-                'isRotated' => $orientation['rotated']
-            ];
-            
-            // Update current shelf
-            $this->shelves[] = $currentShelf;
-            $currentShelf = [
-                'y' => $newShelfY,
-                'height' => $adjustedHeight,
-                'remainingWidth' => $this->sheet['Width'] - $adjustedWidth
-            ];
-            
-            return true;
-        }
-        
-        return false;
-    }
-    
-    /**
-     * Check if piece placement is within sheet boundaries
-     * 
-     * @param float $x X position
-     * @param float $y Y position
-     * @param float $width Piece width
-     * @param float $height Piece height
-     * @return bool True if within boundaries
-     */
-    private function checkBoundary($x, $y, $width, $height) {
-        return ($x >= 0 && 
-                $y >= 0 && 
-                $x + $width <= $this->sheet['Width'] && 
-                $y + $height <= $this->sheet['Length']);
-    }
-    
-    /**
-     * Check if piece overlaps with any existing placements
-     * 
-     * @param float $x X position
-     * @param float $y Y position
-     * @param float $width Piece width
-     * @param float $height Piece height
-     * @return bool True if overlaps
-     */
-    private function checkOverlap($x, $y, $width, $height) {
-        foreach ($this->placements as $placement) {
-            // Check if rectangles overlap (including kerf spacing)
-            $p1Right = $placement['x'] + $placement['width'] + $this->kerf;
-            $p1Bottom = $placement['y'] + $placement['height'] + $this->kerf;
-            $p2Right = $x + $width + $this->kerf;
-            $p2Bottom = $y + $height + $this->kerf;
-            
-            // Rectangles overlap if they are NOT separated
-            $separated = ($p1Right <= $x) || 
-                        ($p2Right <= $placement['x']) || 
-                        ($p1Bottom <= $y) || 
-                        ($p2Bottom <= $placement['y']);
-            
-            if (!$separated) {
-                return true; // Overlap detected
+            foreach ($heuristics as $heuristic) {
+                $packer = new MaxRectsBinPack(
+                    $this->sheet['Width'],
+                    $this->sheet['Length'],
+                    $this->kerf
+                );
+                
+                $rectangles = [];
+                foreach ($sortedPieces as $piece) {
+                    $rectangles[] = [
+                        'Width' => $piece['Width'],
+                        'Length' => $piece['Length'],
+                        'RotationAllowed' => $piece['RotationAllowed'] ?? true,
+                        'PieceID' => $piece['PieceID']
+                    ];
+                }
+                
+                $result = $packer->packAll($rectangles, $heuristic);
+                $result['utilization'] = $packer->getUtilization();
+                $result['wastage'] = $packer->getWastage();
+                $results[] = $result;
             }
         }
         
-        return false; // No overlap
+        return $results;
+    }
+    
+    /**
+     * Try Guillotine algorithm with reduced configurations
+     */
+    private function tryGuillotine($pieces) {
+        $results = [];
+        
+        // Use most effective rules only
+        $selectionRules = [
+            GuillotineBinPack::BEST_AREA_FIT,
+            GuillotineBinPack::BEST_SHORT_SIDE
+        ];
+        
+        $splitRules = [
+            GuillotineBinPack::SPLIT_SHORTER_LEFTOVER,
+            GuillotineBinPack::SPLIT_MIN_AREA
+        ];
+        
+        $sortOrders = ['area', 'height'];
+        
+        foreach ($sortOrders as $sortOrder) {
+            $sortedPieces = $this->sortPieces($pieces, $sortOrder);
+            
+            foreach ($selectionRules as $selectRule) {
+                foreach ($splitRules as $splitRule) {
+                    $packer = new GuillotineBinPack(
+                        $this->sheet['Width'],
+                        $this->sheet['Length'],
+                        $this->kerf
+                    );
+                    
+                    $rectangles = [];
+                    foreach ($sortedPieces as $piece) {
+                        $rectangles[] = [
+                            'Width' => $piece['Width'],
+                            'Length' => $piece['Length'],
+                            'RotationAllowed' => $piece['RotationAllowed'] ?? true,
+                            'PieceID' => $piece['PieceID']
+                        ];
+                    }
+                    
+                    $result = $packer->packAll($rectangles, $selectRule, $splitRule);
+                    $result['utilization'] = $packer->getUtilization();
+                    $result['wastage'] = $packer->getWastage();
+                    $results[] = $result;
+                }
+            }
+        }
+        
+        return $results;
+    }
+    
+    /**
+     * Select best result from all attempts
+     */
+    private function selectBestResult($results, $totalPieces) {
+        $bestResult = null;
+        $bestScore = -1;
+        
+        foreach ($results as $result) {
+            if (!$result['success']) continue;
+            
+            $placedCount = count($result['placements']);
+            
+            // Only consider if all pieces placed
+            if ($placedCount < $totalPieces) continue;
+            
+            // Score by utilization
+            $score = $result['utilization'];
+            
+            if ($score > $bestScore) {
+                $bestScore = $score;
+                $bestResult = $result;
+            }
+        }
+        
+        // If no complete packing, find best partial
+        if ($bestResult === null) {
+            $bestPieces = 0;
+            foreach ($results as $result) {
+                $placedCount = count($result['placements']);
+                if ($placedCount > $bestPieces) {
+                    $bestPieces = $placedCount;
+                    $bestResult = $result;
+                }
+            }
+        }
+        
+        return $bestResult;
+    }
+    
+    /**
+     * Expand pieces by quantity
+     */
+    private function expandPieces() {
+        $expanded = [];
+        foreach ($this->pieces as $piece) {
+            $quantity = isset($piece['Quantity']) ? (int)$piece['Quantity'] : 1;
+            for ($i = 0; $i < $quantity; $i++) {
+                $expanded[] = $piece;
+            }
+        }
+        return $expanded;
+    }
+    
+    /**
+     * Sort pieces by criteria (descending)
+     */
+    private function sortPieces($pieces, $criteria = 'area') {
+        usort($pieces, function($a, $b) use ($criteria) {
+            switch ($criteria) {
+                case 'area':
+                    return ($b['Length'] * $b['Width']) <=> ($a['Length'] * $a['Width']);
+                case 'width':
+                    return $b['Width'] <=> $a['Width'];
+                case 'height':
+                case 'length':
+                    return $b['Length'] <=> $a['Length'];
+                case 'perimeter':
+                    return (2 * ($b['Length'] + $b['Width'])) <=> (2 * ($a['Length'] + $a['Width']));
+                case 'maxside':
+                    return max($b['Length'], $b['Width']) <=> max($a['Length'], $a['Width']);
+                default:
+                    return 0;
+            }
+        });
+        return $pieces;
+    }
+    
+    /**
+     * Calculate utilization from placements
+     */
+    private function calculateUtilization($placements) {
+        $totalSheetArea = $this->sheet['Length'] * $this->sheet['Width'];
+        $usedArea = 0;
+        foreach ($placements as $p) {
+            $usedArea += $p['width'] * $p['height'];
+        }
+        return $totalSheetArea > 0 ? ($usedArea / $totalSheetArea) * 100 : 0;
     }
     
     /**
      * Calculate optimization metrics
-     * 
-     * @param array $placements Array of placements
-     * @return array Metrics including wastage, yield, piece count, and remnants
      */
     private function calculateMetrics($placements) {
         $totalSheetArea = $this->sheet['Length'] * $this->sheet['Width'];
@@ -372,115 +369,13 @@ class NestingEngine {
             ? (($totalSheetArea - $totalPieceArea) / $totalSheetArea) * 100 
             : 0;
         
-        $yieldPercentage = 100 - $wastagePercentage;
-        
-        // Calculate remnant areas
-        $remnants = $this->calculateRemnants($placements);
-        
         return [
             'totalPieces' => count($placements),
             'totalSheetArea' => $totalSheetArea,
             'totalPieceArea' => $totalPieceArea,
             'wastagePercentage' => round($wastagePercentage, 2),
-            'yieldPercentage' => round($yieldPercentage, 2),
-            'remnants' => $remnants
+            'yieldPercentage' => round(100 - $wastagePercentage, 2),
+            'remnants' => []
         ];
-    }
-    
-    /**
-     * Calculate remnant areas (leftover rectangular regions)
-     * 
-     * Uses a simplified approach: identifies major remnant regions based on shelf layout
-     * 
-     * @param array $placements Array of placements
-     * @return array Array of remnant objects with x, y, width, height, area
-     */
-    private function calculateRemnants($placements) {
-        $remnants = [];
-        
-        // If no placements, entire sheet is remnant
-        if (empty($placements)) {
-            return [
-                [
-                    'x' => 0,
-                    'y' => 0,
-                    'width' => $this->sheet['Width'],
-                    'height' => $this->sheet['Length'],
-                    'area' => $this->sheet['Width'] * $this->sheet['Length']
-                ]
-            ];
-        }
-        
-        // Find the maximum Y extent (bottom of last shelf)
-        $maxY = 0;
-        foreach ($placements as $placement) {
-            $bottomY = $placement['y'] + $placement['height'] + $this->kerf;
-            if ($bottomY > $maxY) {
-                $maxY = $bottomY;
-            }
-        }
-        
-        // Calculate remnant at bottom of sheet (if any)
-        if ($maxY < $this->sheet['Length']) {
-            $remnantHeight = $this->sheet['Length'] - $maxY;
-            $remnantArea = $this->sheet['Width'] * $remnantHeight;
-            
-            if ($remnantArea > 0) {
-                $remnants[] = [
-                    'x' => 0,
-                    'y' => $maxY,
-                    'width' => $this->sheet['Width'],
-                    'height' => $remnantHeight,
-                    'area' => round($remnantArea, 2)
-                ];
-            }
-        }
-        
-        // Calculate remnants at the end of each shelf
-        // Group placements by Y position (shelf)
-        $shelves = [];
-        foreach ($placements as $placement) {
-            $shelfY = $placement['y'];
-            if (!isset($shelves[$shelfY])) {
-                $shelves[$shelfY] = [];
-            }
-            $shelves[$shelfY][] = $placement;
-        }
-        
-        // For each shelf, find the rightmost piece and calculate remnant
-        foreach ($shelves as $shelfY => $shelfPlacements) {
-            $maxX = 0;
-            $shelfHeight = 0;
-            
-            foreach ($shelfPlacements as $placement) {
-                $rightX = $placement['x'] + $placement['width'] + $this->kerf;
-                if ($rightX > $maxX) {
-                    $maxX = $rightX;
-                }
-                
-                $pieceHeight = $placement['height'] + $this->kerf;
-                if ($pieceHeight > $shelfHeight) {
-                    $shelfHeight = $pieceHeight;
-                }
-            }
-            
-            // Calculate remnant at end of shelf
-            if ($maxX < $this->sheet['Width']) {
-                $remnantWidth = $this->sheet['Width'] - $maxX;
-                $remnantArea = $remnantWidth * $shelfHeight;
-                
-                if ($remnantArea > 0) {
-                    $remnants[] = [
-                        'x' => $maxX,
-                        'y' => $shelfY,
-                        'width' => $remnantWidth,
-                        'height' => $shelfHeight,
-                        'area' => round($remnantArea, 2)
-                    ];
-                }
-            }
-        }
-        
-        return $remnants;
     }
 }

@@ -35,6 +35,7 @@ $path = parse_url($requestUri, PHP_URL_PATH);
 // Extract ID from path if present (e.g., /api/pieces.php/123)
 $pathParts = explode('/', trim($path, '/'));
 $id = null;
+$action = null;
 
 // Find pieces.php in the path and get what comes after
 $piecesIndex = array_search('pieces.php', $pathParts);
@@ -42,6 +43,8 @@ if ($piecesIndex !== false && isset($pathParts[$piecesIndex + 1])) {
     $nextPart = $pathParts[$piecesIndex + 1];
     if (is_numeric($nextPart)) {
         $id = (int)$nextPart;
+    } elseif ($nextPart === 'active') {
+        $action = 'active';
     }
 }
 
@@ -69,7 +72,7 @@ if (($method === 'PUT' || $method === 'DELETE') && !$id) {
 // Route to controller
 try {
     $controller = new PiecesController();
-    $controller->handleRequest($method, $id);
+    $controller->handleRequest($method, $id, $action);
 } catch (Exception $e) {
     error_log('Pieces API Error: ' . $e->getMessage());
     Response::serverError('An unexpected error occurred');

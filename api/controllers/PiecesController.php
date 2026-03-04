@@ -24,12 +24,15 @@ class PiecesController {
      * 
      * @param string $method HTTP method (GET, POST, PUT, DELETE)
      * @param int|null $id Resource ID (optional)
+     * @param string|null $action Special action (e.g., 'active')
      */
-    public function handleRequest($method, $id = null) {
+    public function handleRequest($method, $id = null, $action = null) {
         try {
             switch ($method) {
                 case 'GET':
-                    if ($id) {
+                    if ($action === 'active') {
+                        $this->getActive();
+                    } elseif ($id) {
                         $this->getById($id);
                     } else {
                         $this->getAll();
@@ -63,6 +66,38 @@ class PiecesController {
             
             // Return user-friendly error message
             Response::serverError('An error occurred while processing your request. Please try again.');
+        }
+    }
+    
+    /**
+     * GET /api/pieces/active - Get only active pieces
+     */
+    private function getActive() {
+        try {
+            $pieces = $this->piece->getAll();
+            
+            // Filter to only active pieces and transform field names
+            $transformedPieces = [];
+            foreach ($pieces as $piece) {
+                if ($piece['ActiveStatus']) {
+                    $transformedPieces[] = [
+                        'pieceId' => $piece['PieceID'],
+                        'pieceCode' => $piece['Piececode'],
+                        'length' => $piece['Length'],
+                        'width' => $piece['Width'],
+                        'rotationAllowed' => $piece['RotationAllowed'],
+                        'unit' => $piece['Unit'],
+                        'activeStatus' => $piece['ActiveStatus'],
+                        'createdDate' => $piece['CreatedDate'],
+                        'modifiedDate' => $piece['ModifiedDate']
+                    ];
+                }
+            }
+            
+            Response::success($transformedPieces, 'Active pieces retrieved successfully');
+        } catch (Exception $e) {
+            error_log('Get active pieces error: ' . $e->getMessage());
+            Response::serverError('Failed to retrieve active pieces');
         }
     }
     

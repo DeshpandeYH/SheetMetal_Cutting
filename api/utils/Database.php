@@ -23,10 +23,11 @@ class Database {
      */
     public function __construct($host = null, $database = null, $username = null, $password = null) {
         // Load from config file or use provided parameters
-        $this->host = $host ?? getenv('DB_HOST') ?? 'localhost';
-        $this->database = $database ?? getenv('DB_NAME') ?? 'SheetMetalOptimization';
-        $this->username = $username ?? getenv('DB_USER') ?? 'sa';
-        $this->password = $password ?? getenv('DB_PASS') ?? '';
+        // Empty username/password defaults to Windows Authentication
+        $this->host = $host ?: (getenv('DB_HOST') ?: 'localhost\\SQLEXPRESS');
+        $this->database = $database ?: (getenv('DB_NAME') ?: 'SheetMetalOptimization');
+        $this->username = $username !== null ? $username : (getenv('DB_USER') !== false ? getenv('DB_USER') : '');
+        $this->password = $password !== null ? $password : (getenv('DB_PASS') !== false ? getenv('DB_PASS') : '');
     }
     
     /**
@@ -41,7 +42,7 @@ class Database {
         }
         
         try {
-            $dsn = "sqlsrv:Server={$this->host};Database={$this->database}";
+            $dsn = "sqlsrv:Server={$this->host};Database={$this->database};TrustServerCertificate=yes";
             
             $options = [
                 PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,

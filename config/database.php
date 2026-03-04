@@ -8,7 +8,7 @@
  */
 
 return [
-    'host' => getenv('DB_HOST') ?: 'localhost',
+    'host' => getenv('DB_HOST') ?: 'localhost\\SQLEXPRESS',
     'database' => getenv('DB_NAME') ?: 'SheetMetalOptimization',
     'username' => getenv('DB_USER') ?: 'sa',
     'password' => getenv('DB_PASS') ?: 'LineAnalytics@2025',

@@ -74,7 +74,7 @@ class Scenario {
         try {
             $query = "SELECT sp.PlacementID, sp.ScenarioID, sp.PieceID, sp.SheetIndex,
                              sp.PositionX, sp.PositionY, sp.IsRotated,
-                             cp.PieceCode, cp.Length, cp.Width, cp.Unit
+                             cp.Piececode, cp.Length, cp.Width, cp.Unit
                       FROM ScenarioPlacements sp
                       INNER JOIN CutPieces cp ON sp.PieceID = cp.PieceID
                       WHERE sp.ScenarioID = :scenarioId
